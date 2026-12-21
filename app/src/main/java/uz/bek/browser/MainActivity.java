@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
 
     private static final String PREF_DESKTOP = "desktop_mode";
     private static final String PREF_LAST_URL = "last_url";
+    private static final String PREF_UBO_VERSION = "ubo_version";
 
     /** Один движок на весь процесс. */
     private static GeckoRuntime sRuntime;
@@ -107,12 +108,39 @@ public class MainActivity extends Activity {
         sRuntime.getWebExtensionController()
                 .ensureBuiltIn(UBO_URI, UBO_ID)
                 .accept(
-                        ext -> Log.i(TAG, "uBlock Origin готов: " + (ext != null ? ext.metaData.version : "?")),
+                        ext -> {
+                            String version = ext != null && ext.metaData.version != null ? ext.metaData.version : "?";
+                            Log.i(TAG, "uBlock Origin готов: " + version);
+                            // Сообщаем один раз на каждую новую версию, чтобы не мешать при каждом запуске
+                            if (!version.equals(prefs.getString(PREF_UBO_VERSION, ""))) {
+                                prefs.edit().putString(PREF_UBO_VERSION, version).apply();
+                                runOnUiThread(() -> Toast.makeText(this,
+                                        "Блокировщик рекламы включён (uBlock Origin " + version + ")",
+                                        Toast.LENGTH_LONG).show());
+                            }
+                        },
                         e -> {
                             Log.e(TAG, "uBlock Origin не загрузился", e);
-                            runOnUiThread(() -> Toast.makeText(this,
-                                    "Блокировщик рекламы не загрузился", Toast.LENGTH_LONG).show());
+                            prefs.edit().remove(PREF_UBO_VERSION).apply();
+                            runOnUiThread(() -> new AlertDialog.Builder(this)
+                                    .setTitle("Блокировщик рекламы не загрузился")
+                                    .setMessage(describe(e))
+                                    .setPositiveButton(android.R.string.ok, null)
+                                    .show());
                         });
+    }
+
+    /** Текст ошибки вместе с причинами — чтобы по фото экрана было понятно, что сломалось. */
+    private static String describe(Throwable e) {
+        StringBuilder sb = new StringBuilder();
+        Throwable t = e;
+        for (int depth = 0; t != null && depth < 5; depth++, t = t.getCause()) {
+            if (depth > 0) {
+                sb.append("\n\nПричина: ");
+            }
+            sb.append(t.getClass().getSimpleName()).append(": ").append(t.getMessage());
+        }
+        return sb.toString();
     }
 
     private GeckoSession createSession() {

@@ -4,7 +4,7 @@
 Отвечать Беку по-русски. Бек работает в основном с телефона (приложение Claude), компьютер есть, но не обязателен.
 
 ## Устройства
-- **Xiaomi TV Box S (3rd Gen)**: Google TV, 2 ГБ ОЗУ, 4×A55. Тяжёлый лаунчер удалён, стоит open-source лаунчер, лишнее вычищено.
+- **Xiaomi TV Box S (3rd Gen)**: Google TV, 2 ГБ ОЗУ, 4×A55, **32-битная система** (arm64 APK не запускается — ставить arm32). Тяжёлый лаунчер удалён, стоит open-source лаунчер, лишнее вычищено.
 - **Проектор Vidda C2S** (китайская версия): MediaTek MT9679, без сервисов Google. Тоже вычищен, сторонние APK ставятся.
 - На обоих разблокирован загрузчик, есть ADB.
 
@@ -15,6 +15,9 @@
 - **Блокировщик: uBlock Origin, встроенное расширение.** CI скачивает последнюю Firefox-сборку uBO
   (gorhill/uBlock releases), распаковывает в `app/src/main/assets/extensions/ublock/`, приложение ставит её через
   `WebExtensionController.ensureBuiltIn(...)`. В git uBO не хранится (.gitignore).
+  `scripts/prepare_ublock.py` вырезает из манифеста то, чего нет на Android (sidebar_action, commands, разрешение menus)
+  и META-INF: иначе GeckoView отвергает встроенное расширение с «Extension is invalid» (так было в сборке 0.1.3).
+  При ошибке загрузки приложение показывает диалог с текстом исключения — просить Бека сфотографировать.
 - **Язык: Java**, обычные View, без AndroidX/Compose — меньше зависимостей и проблем со сборкой.
   Если понадобится Compose for TV — переезжать на Kotlin (в AGP 9 Kotlin встроен, плагин не нужен).
 - **targetSdk 34** (не 36): на 36 включается predictive back и KEYCODE_BACK не приходит в dispatchKeyEvent.

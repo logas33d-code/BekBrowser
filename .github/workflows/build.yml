@@ -54,6 +54,7 @@ jobs:
           rm -rf "$DEST" && mkdir -p "$DEST"
           unzip -q "$XPI" -d "$DEST"
           test -f "$DEST/manifest.json"
+          python3 scripts/prepare_ublock.py "$DEST"
           UV=$(python3 -c "import json;print(json.load(open('$DEST/manifest.json'))['version'])")
           echo "uBlock Origin $UV from $(basename "$XPI")"
           echo "version=$UV" >> "$GITHUB_OUTPUT"
