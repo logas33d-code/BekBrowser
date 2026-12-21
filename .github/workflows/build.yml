@@ -81,18 +81,22 @@ jobs:
           -PgeckoviewVersion=${{ steps.gecko.outputs.version }}
           -PversionCode=${{ github.run_number }}
 
-      - name: Collect APK
+      - name: Collect APKs
         run: |
           set -euo pipefail
-          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
-          cp "$APK" BekBrowser.apk
-          ls -la BekBrowser.apk
-          sha256sum BekBrowser.apk | tee BekBrowser.apk.sha256
+          OUT=app/build/outputs/apk/release
+          ls -la "$OUT"
+          cp "$(ls $OUT/*arm64-v8a*.apk | head -1)" BekBrowser-arm64.apk
+          cp "$(ls $OUT/*armeabi-v7a*.apk | head -1)" BekBrowser-arm32.apk
+          ls -la BekBrowser-*.apk
+          echo "Крупнейшие файлы внутри arm64 APK:"
+          unzip -lv BekBrowser-arm64.apk | sort -k1 -n -r | head -12 || true
+          sha256sum BekBrowser-*.apk | tee SHA256SUMS.txt
 
       - uses: actions/upload-artifact@v4
         with:
           name: BekBrowser-${{ github.run_number }}
-          path: BekBrowser.apk
+          path: BekBrowser-*.apk
           retention-days: 14
 
       - name: Publish release
@@ -106,10 +110,11 @@ jobs:
           - GeckoView ${{ steps.gecko.outputs.version }}
           - uBlock Origin ${{ steps.ubo.outputs.version }}
 
-          Прямая ссылка на последнюю версию (удобно вводить на ТВ):
-          https://github.com/${{ github.repository }}/releases/latest/download/BekBrowser.apk
+          Постоянные ссылки на последнюю версию:
+          - 64-битная система: https://github.com/${{ github.repository }}/releases/latest/download/BekBrowser-arm64.apk
+          - 32-битная система (работает и на 64-битных): https://github.com/${{ github.repository }}/releases/latest/download/BekBrowser-arm32.apk
           EOF
-          gh release create "$TAG" BekBrowser.apk BekBrowser.apk.sha256 \
+          gh release create "$TAG" BekBrowser-arm64.apk BekBrowser-arm32.apk SHA256SUMS.txt \
             --repo "${{ github.repository }}" \
             --title "BekBrowser 0.1.${{ github.run_number }}" \
             --notes-file notes.md \

@@ -4,14 +4,17 @@
 Движок — GeckoView (Firefox).
 
 ## Установка
-Последняя сборка всегда по ссылке:
+Последняя сборка всегда по ссылкам (APK отдельный под 64- и 32-битную систему):
 
-https://github.com/logas33d-code/BekBrowser/releases/latest/download/BekBrowser.apk
+- 64 бита: https://github.com/logas33d-code/BekBrowser/releases/latest/download/BekBrowser-arm64.apk
+- 32 бита (запускается и на 64-битных): https://github.com/logas33d-code/BekBrowser/releases/latest/download/BekBrowser-arm32.apk
+
+Какая система на устройстве: `adb shell getprop ro.product.cpu.abilist` — если в списке есть `arm64-v8a`, берите arm64.
 
 Можно скачать прямо на ТВ (например, приложением Downloader) или поставить с телефона/ПК по ADB:
 
 ```
-adb install -r BekBrowser.apk
+adb install -r BekBrowser-arm64.apk
 ```
 
 ## Пульт

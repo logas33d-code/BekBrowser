@@ -24,8 +24,22 @@ android {
         targetSdk = 34
         versionCode = ciVersionCode
         versionName = "0.1.$ciVersionCode"
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+    }
+
+    // Отдельный APK под 64- и 32-битные системы: универсальный весил ~350 МБ
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
+    }
+
+    // Сжимаем нативные библиотеки Gecko внутри APK (иначе они лежат несжатыми и APK в 2–3 раза больше)
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 

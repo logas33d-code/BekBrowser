@@ -34,11 +34,11 @@
   Всё собирается в **GitHub Actions** (`.github/workflows/build.yml`). Ошибки смотреть: `gh run list`, `gh run view <id> --log-failed`.
 - Gradle wrapper не используется: CI ставит Gradle 9.6.0 через `gradle/actions/setup-gradle`. AGP 9.5.3, JDK 17, compileSdk 37.2 (новый DSL `compileSdk { version = release(37) { minorApiLevel = 2 } }` — этого требует GeckoView 162+).
 - Версия GeckoView: CI берёт последний стабильный релиз из maven-metadata и передаёт `-PgeckoviewVersion=...`.
-- Каждый пуш в main → GitHub Release `v0.1.<run_number>` с `BekBrowser.apk`; хранятся 5 последних.
-  Постоянная ссылка: https://github.com/logas33d-code/BekBrowser/releases/latest/download/BekBrowser.apk
+- Каждый пуш в main → GitHub Release `v0.1.<run_number>` с `BekBrowser-arm64.apk` и `BekBrowser-arm32.apk`; хранятся 5 последних.
+  Постоянные ссылки: https://github.com/logas33d-code/BekBrowser/releases/latest/download/BekBrowser-arm64.apk (и `-arm32.apk`)
 - Подпись: секрет `SIGNING_KEYSTORE_B64` (base64 от JKS, alias `bek`, пароли `bekbrowser`). Без секрета — одноразовый
   debug-ключ, и обновление поверх старой версии не встанет.
-- APK универсальный: arm64-v8a + armeabi-v7a.
+- APK раздельные по ABI (splits.abi) + `useLegacyPackaging = true` (сжатые .so). Универсальный несжатый весил ~350 МБ.
 
 ## Отладка
 - `adb logcat -s BekBrowser GeckoSession Gecko` — логи.
