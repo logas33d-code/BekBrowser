@@ -32,7 +32,7 @@
 ## Сборка
 - **Локально в облачной среде Claude собрать нельзя**: maven.google.com / maven.mozilla.org / gradle.org закрыты.
   Всё собирается в **GitHub Actions** (`.github/workflows/build.yml`). Ошибки смотреть: `gh run list`, `gh run view <id> --log-failed`.
-- Gradle wrapper не используется: CI ставит Gradle 9.6.0 через `gradle/actions/setup-gradle`. AGP 9.5.3, JDK 17, compileSdk 36.
+- Gradle wrapper не используется: CI ставит Gradle 9.6.0 через `gradle/actions/setup-gradle`. AGP 9.5.3, JDK 17, compileSdk 37.2 (новый DSL `compileSdk { version = release(37) { minorApiLevel = 2 } }` — этого требует GeckoView 162+).
 - Версия GeckoView: CI берёт последний стабильный релиз из maven-metadata и передаёт `-PgeckoviewVersion=...`.
 - Каждый пуш в main → GitHub Release `v0.1.<run_number>` с `BekBrowser.apk`; хранятся 5 последних.
   Постоянная ссылка: https://github.com/logas33d-code/BekBrowser/releases/latest/download/BekBrowser.apk

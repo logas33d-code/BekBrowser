@@ -10,7 +10,12 @@ val keystorePath: String? = System.getenv("BEK_KEYSTORE")?.takeIf { file(it).exi
 
 android {
     namespace = "uz.bek.browser"
-    compileSdk = 36
+    // Свежий GeckoView (162+) требует компилировать против Android API 37.2
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "uz.bek.browser"
