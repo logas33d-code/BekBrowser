@@ -45,6 +45,9 @@ final class CursorController implements Choreographer.FrameCallback {
     private long pressStartNanos;
     private long lastFrameNanos;
     private boolean fullscreen;
+    /** Когда последний раз отправляли «наведение» странице: не чаще ~20 раз в секунду. */
+    private long lastHoverMs;
+    private static final long HOVER_INTERVAL_MS = 50;
 
     private final Runnable hide = new Runnable() {
         @Override
@@ -115,6 +118,7 @@ final class CursorController implements Choreographer.FrameCallback {
     public void doFrame(long frameTimeNanos) {
         if (!anyPressed()) {
             running = false;
+            hover(); // финальная позиция — чтобы меню/подсветка на сайте точно совпали с курсором
             return;
         }
         float dx = (pressed[RIGHT] ? 1f : 0f) - (pressed[LEFT] ? 1f : 0f);
@@ -157,7 +161,9 @@ final class CursorController implements Choreographer.FrameCallback {
 
         if (overX != 0f || overY != 0f) {
             scrollBy(overX * EDGE_SCROLL_FACTOR, overY * EDGE_SCROLL_FACTOR);
-        } else {
+        } else if (SystemClock.uptimeMillis() - lastHoverMs >= HOVER_INTERVAL_MS) {
+            // Каждое «наведение» будит скрипты сайта (mousemove) — 60 раз в секунду на тяжёлых
+            // страницах вроде YouTube заметно тормозит, 20 раз хватает с запасом
             hover();
         }
         Choreographer.getInstance().postFrameCallback(this);
@@ -219,6 +225,7 @@ final class CursorController implements Choreographer.FrameCallback {
     /** Наведение «мышью» — чтобы на сайтах раскрывались меню и подсвечивались кнопки. */
     private void hover() {
         long t = SystemClock.uptimeMillis();
+        lastHoverMs = t;
         MotionEvent.PointerProperties[] props = {new MotionEvent.PointerProperties()};
         props[0].id = 0;
         props[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;

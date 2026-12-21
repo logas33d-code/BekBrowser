@@ -111,9 +111,11 @@ public class MainActivity extends Activity {
         }
         GeckoRuntimeSettings settings = new GeckoRuntimeSettings.Builder()
                 .aboutConfigEnabled(true)
-                // Отладка страниц с ПК: Firefox → about:debugging → USB/ADB
-                .remoteDebuggingEnabled(true)
-                .consoleOutput(true)
+                // Настройки движка под ТВ-приставку (кэш, анимации, память) — см. GeckoTuning
+                .configFilePath(GeckoTuning.writeConfig(getApplicationContext()))
+                // Отладка выключена: вывод консоли сайтов в лог и отладочный порт тратят ресурсы
+                .remoteDebuggingEnabled(false)
+                .consoleOutput(false)
                 .build();
         sRuntime = GeckoRuntime.create(getApplicationContext(), settings);
         installAdBlocker();
@@ -312,8 +314,20 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (session != null) {
+            session.setActive(true);
+        }
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
+        // Свёрнутый браузер не тратит процессор на страницу (таймеры, анимации, видео)
+        if (session != null) {
+            session.setActive(false);
+        }
         cursor.releaseAll();
         if (currentUrl != null && !currentUrl.startsWith("about:")) {
             prefs.edit().putString(PREF_LAST_URL, currentUrl).apply();
