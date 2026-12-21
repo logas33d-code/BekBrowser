@@ -95,6 +95,24 @@ jobs:
           unzip -lv BekBrowser-arm64.apk | sort -k1 -n -r | head -12 || true
           sha256sum BekBrowser-*.apk | tee SHA256SUMS.txt
 
+      - name: version.json for in-app updater
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          repo = os.environ["GITHUB_REPOSITORY"]
+          run = int(os.environ["GITHUB_RUN_NUMBER"])
+          tag = f"v0.1.{run}"
+          def apk(name):
+              return {"url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
+                      "size": os.path.getsize(name)}
+          notes = subprocess.run(["git", "log", "-1", "--pretty=%s"], capture_output=True, text=True).stdout.strip()
+          data = {"versionCode": run, "versionName": f"0.1.{run}", "tag": tag, "notes": notes,
+                  "apks": {"arm64": apk("BekBrowser-arm64.apk"), "arm32": apk("BekBrowser-arm32.apk")}}
+          with open("version.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=1)
+          print(json.dumps(data, ensure_ascii=False, indent=1))
+          PY
+
       - uses: actions/upload-artifact@v4
         with:
           name: BekBrowser-${{ github.run_number }}
@@ -116,7 +134,7 @@ jobs:
           - 64-битная система: https://github.com/${{ github.repository }}/releases/latest/download/BekBrowser-arm64.apk
           - 32-битная система (работает и на 64-битных): https://github.com/${{ github.repository }}/releases/latest/download/BekBrowser-arm32.apk
           EOF
-          gh release create "$TAG" BekBrowser-arm64.apk BekBrowser-arm32.apk SHA256SUMS.txt \
+          gh release create "$TAG" BekBrowser-arm64.apk BekBrowser-arm32.apk SHA256SUMS.txt version.json \
             --repo "${{ github.repository }}" \
             --title "BekBrowser 0.1.${{ github.run_number }}" \
             --notes-file notes.md \

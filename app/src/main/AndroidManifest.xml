@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Самообновление из GitHub Releases (Updater.java) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- ТВ: пульт вместо тачскрина, но ставится и на обычные устройства -->
     <uses-feature android:name="android.software.leanback" android:required="false" />

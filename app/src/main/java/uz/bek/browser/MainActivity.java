@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
     private GeckoSession session;
     private CursorController cursor;
     private ProgressBar progress;
+    private Updater updater;
 
     private String currentUrl = HOME_URL;
     private boolean canGoBack;
@@ -76,12 +77,22 @@ public class MainActivity extends Activity {
         geckoView.setSession(session);
         geckoView.requestFocus();
         cursor = new CursorController(geckoView, cursorView, session);
+        updater = new Updater(this, findViewById(R.id.update_status));
 
         String start = urlFromIntent(getIntent());
         if (start == null) {
             start = prefs.getString(PREF_LAST_URL, HOME_URL);
         }
         load(start);
+
+        // Тихая проверка обновлений через несколько секунд после запуска
+        geckoView.postDelayed(() -> updater.check(false), 8000);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updater.onResume();
     }
 
     // ---------------------------------------------------------------- движок
@@ -233,6 +244,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (Updater.ACTION_INSTALL_STATUS.equals(intent.getAction())) {
+            updater.onInstallStatus(intent);
+            return;
+        }
         String url = urlFromIntent(intent);
         if (url != null) {
             load(url);
@@ -397,11 +412,13 @@ public class MainActivity extends Activity {
         items.add(desktop ? "Версия сайтов: ПК (переключить на мобильную)"
                 : "Версия сайтов: мобильная (переключить на ПК)");
         actions.add(() -> setDesktopMode(!desktop));
+        items.add("Проверить обновления");
+        actions.add(() -> updater.check(true));
         items.add("Выход");
         actions.add(this::finish);
 
         new AlertDialog.Builder(this)
-                .setTitle("BekBrowser")
+                .setTitle("BekBrowser " + Updater.currentVersionName(this))
                 .setItems(items.toArray(new String[0]), (d, which) -> actions.get(which).run())
                 .show();
     }
