@@ -33,8 +33,12 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /**
  * Обновление из GitHub Releases.
@@ -58,7 +62,15 @@ final class Updater {
         String notes;
         String url;
         long size;
+        /** sha256 полного APK (hex) — проверяем и полный файл, и собранный из дельты. */
+        String sha256;
+        /** Дельта от установленной у нас версии, если CI её сделал (обычно сотни КБ вместо ~95 МБ). */
+        String deltaUrl;
+        long deltaSize = -1;
     }
+
+    /** Сколько параллельных соединений при скачивании целого APK. */
+    private static final int PARTS = 4;
 
     private final Activity activity;
     private final TextView status;
@@ -109,6 +121,14 @@ final class Updater {
         JSONObject apk = o.getJSONObject("apks").getJSONObject(flavor());
         r.url = apk.getString("url");
         r.size = apk.optLong("size", -1);
+        r.sha256 = apk.optString("sha256", "");
+        JSONObject deltas = apk.optJSONObject("deltas");
+        JSONObject delta = deltas != null
+                ? deltas.optJSONObject(String.valueOf(currentVersionCode(activity))) : null;
+        if (delta != null) {
+            r.deltaUrl = delta.optString("url", null);
+            r.deltaSize = delta.optLong("size", -1);
+        }
         return r;
     }
 
@@ -131,8 +151,11 @@ final class Updater {
         if (!r.notes.isEmpty()) {
             msg.append("\n\nЧто нового: ").append(r.notes);
         }
-        if (r.size > 0) {
-            msg.append("\n\nРазмер: ").append(r.size / (1024 * 1024)).append(" МБ.");
+        if (r.deltaUrl != null && r.deltaSize > 0) {
+            msg.append("\n\nСкачать нужно всего ").append(formatSize(r.deltaSize))
+                    .append(" (только изменения).");
+        } else if (r.size > 0) {
+            msg.append("\n\nРазмер: ").append(formatSize(r.size)).append(".");
         }
         msg.append(" Скачивается в фоне — можно продолжать пользоваться браузером.");
 
@@ -195,11 +218,24 @@ final class Updater {
             return;
         }
         busy = true;
+        lastShownPct = -1;
         showStatus("Обновление: 0%");
         io.execute(() -> {
             try {
                 File apk = new File(activity.getCacheDir(), "update-" + r.versionCode + "-" + flavor() + ".apk");
-                downloadTo(r, apk);
+                cleanupOldFiles(apk.getName().replace(".apk", ""));
+                boolean ready = apk.exists() && sha256Matches(apk, r.sha256);
+                if (!ready && r.deltaUrl != null) {
+                    ready = tryDelta(r, apk);
+                }
+                if (!ready) {
+                    downloadParallel(r, apk);
+                    if (!sha256Matches(apk, r.sha256)) {
+                        //noinspection ResultOfMethodCallIgnored
+                        apk.delete();
+                        throw new IOException("файл повреждён при скачивании, попробуйте ещё раз");
+                    }
+                }
                 ui.post(() -> showStatus("Обновление: установка…"));
                 installSession(apk);
             } catch (Exception e) {
@@ -213,26 +249,158 @@ final class Updater {
         });
     }
 
-    private void downloadTo(Release r, File apk) throws IOException {
-        File dir = apk.getParentFile();
-        File part = new File(apk.getPath() + ".part");
-        File[] files = dir != null ? dir.listFiles() : null;
-        if (files != null) {
-            for (File f : files) {
-                if (f.getName().startsWith("update-") && !f.equals(apk) && !f.equals(part)) {
-                    //noinspection ResultOfMethodCallIgnored
-                    f.delete();
+    /** Удаляет файлы от прошлых обновлений, кроме относящихся к текущему (prefix = update-N-flavor). */
+    private void cleanupOldFiles(String keepPrefix) {
+        File[] files = activity.getCacheDir().listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File f : files) {
+            String n = f.getName();
+            if (n.startsWith("update-") && !n.startsWith(keepPrefix)) {
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            }
+        }
+    }
+
+    /** Дельта: качаем только изменения и собираем новый APK из установленного. Любая ошибка — вернёмся к полному. */
+    private boolean tryDelta(Release r, File apk) {
+        File delta = new File(apk.getPath().replace(".apk", ".delta"));
+        try {
+            downloadSingle(r.deltaUrl, r.deltaSize, delta, "Обновление (изменения)");
+            ui.post(() -> showStatus("Обновление: сборка…"));
+            File base = new File(activity.getApplicationInfo().sourceDir);
+            DeltaPatch.apply(base, delta, apk);
+            if (sha256Matches(apk, r.sha256)) {
+                Log.i(TAG, "Delta update applied: " + r.deltaSize + " bytes instead of " + r.size);
+                return true;
+            }
+            Log.w(TAG, "Delta result checksum mismatch");
+        } catch (Exception e) {
+            Log.w(TAG, "Delta update failed, falling back to full APK", e);
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            delta.delete();
+        }
+        //noinspection ResultOfMethodCallIgnored
+        apk.delete();
+        return false;
+    }
+
+    /** Одно соединение с докачкой (для маленьких файлов — дельт). */
+    private void downloadSingle(String url, long size, File dest, String label) throws IOException {
+        File part = new File(dest.getPath() + ".part");
+        long have = part.exists() ? part.length() : 0;
+        if (size > 0 && have > size) {
+            //noinspection ResultOfMethodCallIgnored
+            part.delete();
+            have = 0;
+        }
+        if (size <= 0 || have < size) {
+            final long[] progress = {have};
+            fetchRange(url, part, have, size > 0 ? size - 1 : -1, progress, () -> {
+                if (size > 0) {
+                    reportProgress(label, progress[0], size);
+                }
+            });
+        }
+        if (size > 0 && part.length() != size) {
+            throw new IOException("файл скачался не полностью");
+        }
+        if (!part.renameTo(dest)) {
+            throw new IOException("не удалось сохранить файл");
+        }
+    }
+
+    /**
+     * Целый APK в {@link #PARTS} параллельных соединений: при медленном канале до GitHub это заметно быстрее,
+     * чем одно соединение. Каждая часть докачивается со своего места, если загрузку прервать.
+     */
+    private void downloadParallel(final Release r, File apk) throws Exception {
+        if (r.size <= 0) {
+            downloadSingle(r.url, -1, apk, "Обновление");
+            return;
+        }
+        final long partSize = (r.size + PARTS - 1) / PARTS;
+        final File[] parts = new File[PARTS];
+        final long[] progress = new long[PARTS];
+        ExecutorService pool = Executors.newFixedThreadPool(PARTS);
+        List<Future<?>> futures = new ArrayList<>();
+        for (int i = 0; i < PARTS; i++) {
+            final int idx = i;
+            final long from = idx * partSize;
+            final long to = Math.min(r.size, from + partSize) - 1;
+            parts[idx] = new File(apk.getPath() + ".p" + idx);
+            long have = parts[idx].exists() ? parts[idx].length() : 0;
+            if (have > to - from + 1) {
+                //noinspection ResultOfMethodCallIgnored
+                parts[idx].delete();
+                have = 0;
+            }
+            progress[idx] = have;
+            final long start = from + have;
+            if (start > to) {
+                continue;
+            }
+            final long[] mine = {have};
+            futures.add(pool.submit(() -> {
+                fetchRange(r.url, parts[idx], start - from == 0 ? 0 : start - from, to - from, mine, () -> {
+                    progress[idx] = mine[0];
+                    long sum = 0;
+                    for (long p : progress) {
+                        sum += p;
+                    }
+                    reportProgress("Обновление", sum, r.size);
+                }, from);
+                return null;
+            }));
+        }
+        pool.shutdown();
+        try {
+            for (Future<?> f : futures) {
+                f.get();
+            }
+        } catch (ExecutionException e) {
+            pool.shutdownNow();
+            Throwable cause = e.getCause();
+            throw cause instanceof Exception ? (Exception) cause : new IOException(cause);
+        }
+        try (OutputStream out = new FileOutputStream(apk, false)) {
+            byte[] buf = new byte[256 * 1024];
+            for (File part : parts) {
+                try (InputStream in = new FileInputStream(part)) {
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                    }
                 }
             }
         }
-        if (apk.exists() && (r.size <= 0 || apk.length() == r.size)) {
-            return;
+        for (File part : parts) {
+            //noinspection ResultOfMethodCallIgnored
+            part.delete();
         }
+        if (apk.length() != r.size) {
+            throw new IOException("файл скачался не полностью, попробуйте ещё раз — докачается");
+        }
+    }
 
-        long have = part.exists() ? part.length() : 0;
-        HttpURLConnection c = open(r.url);
-        if (have > 0) {
-            c.setRequestProperty("Range", "bytes=" + have + "-");
+    private void fetchRange(String url, File part, long have, long lastByte, long[] progress,
+                            Runnable onProgress) throws IOException {
+        fetchRange(url, part, have, lastByte, progress, onProgress, 0);
+    }
+
+    /**
+     * Дописывает в part байты [base + have, base + lastByte] (lastByte &lt; 0 — до конца файла).
+     * progress[0] — сколько байт уже лежит в part.
+     */
+    private void fetchRange(String url, File part, long have, long lastByte, long[] progress,
+                            Runnable onProgress, long base) throws IOException {
+        HttpURLConnection c = open(url);
+        boolean ranged = have > 0 || base > 0 || lastByte >= 0;
+        if (ranged) {
+            c.setRequestProperty("Range", "bytes=" + (base + have) + "-" + (lastByte >= 0 ? (base + lastByte) : ""));
         }
         try {
             int code = c.getResponseCode();
@@ -240,37 +408,60 @@ final class Updater {
                 throw new IOException("сервер ответил " + code);
             }
             boolean append = code == HttpURLConnection.HTTP_PARTIAL && have > 0;
+            if (code == HttpURLConnection.HTTP_OK && (base > 0 || have > 0)) {
+                throw new IOException("сервер не поддерживает докачку");
+            }
             if (!append) {
                 have = 0;
             }
-            long total = r.size > 0 ? r.size : have + c.getContentLengthLong();
+            progress[0] = have;
             try (InputStream in = new BufferedInputStream(c.getInputStream());
                  OutputStream out = new FileOutputStream(part, append)) {
                 byte[] buf = new byte[64 * 1024];
-                long done = have;
-                int lastPct = -1;
+                long lastReport = 0;
                 int n;
                 while ((n = in.read(buf)) > 0) {
                     out.write(buf, 0, n);
-                    done += n;
-                    if (total > 0) {
-                        final int pct = (int) (done * 100 / total);
-                        if (pct != lastPct) {
-                            lastPct = pct;
-                            ui.post(() -> showStatus("Обновление: " + pct + "%"));
-                        }
+                    progress[0] += n;
+                    long now = System.currentTimeMillis();
+                    if (now - lastReport > 500) {
+                        lastReport = now;
+                        onProgress.run();
                     }
                 }
             }
+            onProgress.run();
         } finally {
             c.disconnect();
         }
-        if (r.size > 0 && part.length() != r.size) {
-            throw new IOException("файл скачался не полностью, попробуйте ещё раз — докачается");
+    }
+
+    private int lastShownPct = -1;
+
+    private void reportProgress(String label, long done, long total) {
+        final int pct = (int) Math.min(100, done * 100 / Math.max(1, total));
+        synchronized (this) {
+            if (pct == lastShownPct) {
+                return;
+            }
+            lastShownPct = pct;
         }
-        if (!part.renameTo(apk)) {
-            throw new IOException("не удалось сохранить файл");
+        final String text = label + ": " + pct + "% из " + formatSize(total);
+        ui.post(() -> showStatus(text));
+    }
+
+    private static boolean sha256Matches(File f, String expectedHex) throws IOException {
+        if (expectedHex == null || expectedHex.isEmpty()) {
+            return f.exists();
         }
+        return expectedHex.equalsIgnoreCase(DeltaPatch.sha256Hex(f));
+    }
+
+    private static String formatSize(long bytes) {
+        if (bytes < 1024 * 1024) {
+            return Math.max(1, bytes / 1024) + " КБ";
+        }
+        return String.format(java.util.Locale.ROOT, "%.1f МБ", bytes / 1048576.0);
     }
 
     // ------------------------------------------------------------ установка

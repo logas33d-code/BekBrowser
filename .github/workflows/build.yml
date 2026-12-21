@@ -95,19 +95,50 @@ jobs:
           unzip -lv BekBrowser-arm64.apk | sort -k1 -n -r | head -12 || true
           sha256sum BekBrowser-*.apk | tee SHA256SUMS.txt
 
+      - name: Delta updates from previous releases
+        run: |
+          set -uo pipefail
+          mkdir -p deltas "$RUNNER_TEMP/prev"
+          gh api "repos/${{ github.repository }}/releases?per_page=10" --jq '.[].tag_name' | head -4 > "$RUNNER_TEMP/prev_tags.txt" || true
+          echo "Предыдущие релизы:"; cat "$RUNNER_TEMP/prev_tags.txt"
+          while read -r tag; do
+            [ -z "$tag" ] && continue
+            code="${tag##*.}"
+            for flavor in arm32 arm64; do
+              d="$RUNNER_TEMP/prev/$tag"
+              mkdir -p "$d"
+              if gh release download "$tag" --repo "${{ github.repository }}" --pattern "BekBrowser-$flavor.apk" --dir "$d" --clobber; then
+                python3 scripts/make_delta.py "$d/BekBrowser-$flavor.apk" "BekBrowser-$flavor.apk" "deltas/BekBrowser-$flavor-from$code.delta" || true
+              fi
+            done
+          done < "$RUNNER_TEMP/prev_tags.txt"
+          ls -la deltas
+
       - name: version.json for in-app updater
         run: |
           python3 - <<'PY'
-          import json, os, subprocess
+          import glob, hashlib, json, os, re, subprocess
           repo = os.environ["GITHUB_REPOSITORY"]
           run = int(os.environ["GITHUB_RUN_NUMBER"])
           tag = f"v0.1.{run}"
-          def apk(name):
-              return {"url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
-                      "size": os.path.getsize(name)}
+          base = f"https://github.com/{repo}/releases/download/{tag}/"
+          def sha256(path):
+              h = hashlib.sha256()
+              with open(path, "rb") as f:
+                  for chunk in iter(lambda: f.read(1 << 20), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+          apks = {}
+          for flavor in ("arm64", "arm32"):
+              name = f"BekBrowser-{flavor}.apk"
+              deltas = {}
+              for path in sorted(glob.glob(f"deltas/BekBrowser-{flavor}-from*.delta")):
+                  frm = re.search(r"from(\d+)\.delta$", path).group(1)
+                  deltas[frm] = {"url": base + os.path.basename(path), "size": os.path.getsize(path)}
+              apks[flavor] = {"url": base + name, "size": os.path.getsize(name), "sha256": sha256(name),
+                              "deltas": deltas}
           notes = subprocess.run(["git", "log", "-1", "--pretty=%s"], capture_output=True, text=True).stdout.strip()
-          data = {"versionCode": run, "versionName": f"0.1.{run}", "tag": tag, "notes": notes,
-                  "apks": {"arm64": apk("BekBrowser-arm64.apk"), "arm32": apk("BekBrowser-arm32.apk")}}
+          data = {"versionCode": run, "versionName": f"0.1.{run}", "tag": tag, "notes": notes, "apks": apks}
           with open("version.json", "w", encoding="utf-8") as f:
               json.dump(data, f, ensure_ascii=False, indent=1)
           print(json.dumps(data, ensure_ascii=False, indent=1))
@@ -134,7 +165,9 @@ jobs:
           - 64-битная система: https://github.com/${{ github.repository }}/releases/latest/download/BekBrowser-arm64.apk
           - 32-битная система (работает и на 64-битных): https://github.com/${{ github.repository }}/releases/latest/download/BekBrowser-arm32.apk
           EOF
-          gh release create "$TAG" BekBrowser-arm64.apk BekBrowser-arm32.apk SHA256SUMS.txt version.json \
+          shopt -s nullglob
+          FILES=(BekBrowser-arm64.apk BekBrowser-arm32.apk SHA256SUMS.txt version.json deltas/*.delta)
+          gh release create "$TAG" "${FILES[@]}" \
             --repo "${{ github.repository }}" \
             --title "BekBrowser 0.1.${{ github.run_number }}" \
             --notes-file notes.md \

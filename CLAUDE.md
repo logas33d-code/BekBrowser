@@ -53,7 +53,13 @@
 - CI кладёт в релиз `version.json` {versionCode = run_number, versionName, notes = тема коммита, apks.arm64/arm32 {url, size}}.
 - Браузер через 8 с после запуска читает `releases/latest/download/version.json`; если versionCode больше своего —
   диалог «Обновить / Позже». Меню → «Проверить обновления» — то же вручную.
-- APK качается в cacheDir с докачкой (Range), статус «Обновление: N%» в углу; ставится через PackageInstaller-сессию,
+- **Дельты (с 0.1.10):** CI качает APK 4 предыдущих релизов и `scripts/make_delta.py` делает
+  `BekBrowser-<flavor>-from<N>.delta` (gzip; COPY-участки из старого APK + LITERAL; формат в скрипте). Пропускается,
+  если дельта > 50% APK (сменился GeckoView). version.json: apks.<flavor>.{sha256, deltas{"N": {url,size}}}.
+  Браузер берёт дельту для своего versionCode, собирает APK из `applicationInfo.sourceDir` (DeltaPatch.java),
+  сверяет sha256; при любой ошибке — полный APK. Причина: GitHub из Узбекистана иногда отдаёт ~100 КБ/с.
+- Полный APK качается в 4 параллельных соединения (Range), у каждой части своя докачка; затем проверка sha256.
+- Статус «Обновление: N% из X МБ» в углу; ставится через PackageInstaller-сессию,
   результат приходит в MainActivity.onNewIntent (ACTION_INSTALL_STATUS). Вариант APK = разрядность текущего процесса.
 - Один раз нужно разрешение «Установка неизвестных приложений» для BekBrowser (диалог ведёт в настройки).
 - Тема коммита показывается пользователю как «Что нового» — писать её по-русски и понятно.
