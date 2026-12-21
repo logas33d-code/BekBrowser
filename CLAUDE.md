@@ -1,0 +1,52 @@
+# BekBrowser — заметки проекта
+
+Браузер для Android TV под пульт, со встроенным блокировщиком рекламы. Личный проект Бека.
+Отвечать Беку по-русски. Бек работает в основном с телефона (приложение Claude), компьютер есть, но не обязателен.
+
+## Устройства
+- **Xiaomi TV Box S (3rd Gen)**: Google TV, 2 ГБ ОЗУ, 4×A55. Тяжёлый лаунчер удалён, стоит open-source лаунчер, лишнее вычищено.
+- **Проектор Vidda C2S** (китайская версия): MediaTek MT9679, без сервисов Google. Тоже вычищен, сторонние APK ставятся.
+- На обоих разблокирован загрузчик, есть ADB.
+
+## Решения и почему
+- **Движок: GeckoView** (Firefox), а не системный WebView. Причины: (1) в GeckoView можно встроить настоящий
+  uBlock Origin — самый надёжный блокировщик; (2) не зависим от системного WebView, который на китайском Vidda
+  без Google Play, скорее всего, не обновляется.
+- **Блокировщик: uBlock Origin, встроенное расширение.** CI скачивает последнюю Firefox-сборку uBO
+  (gorhill/uBlock releases), распаковывает в `app/src/main/assets/extensions/ublock/`, приложение ставит её через
+  `WebExtensionController.ensureBuiltIn(...)`. В git uBO не хранится (.gitignore).
+- **Язык: Java**, обычные View, без AndroidX/Compose — меньше зависимостей и проблем со сборкой.
+  Если понадобится Compose for TV — переезжать на Kotlin (в AGP 9 Kotlin встроен, плагин не нужен).
+- **targetSdk 34** (не 36): на 36 включается predictive back и KEYCODE_BACK не приходит в dispatchKeyEvent.
+- **Управление — виртуальный курсор** (как мышь), а не прыжки по ссылкам: работает на любом сайте.
+- Ссылки «в новом окне» пока открываются в той же вкладке (вкладок нет).
+- По умолчанию сайты в ПК-версии (UA + viewport desktop), переключается в меню.
+
+## Управление (MainActivity.dispatchKeyEvent)
+- Стрелки — курсор (плавно, разгон при удержании); у края экрана — прокрутка страницы.
+- OK — тап в точке курсора (MotionEvent → GeckoView). Долгое OK (600 мс) — меню.
+- «Назад» — назад по истории / выход из полноэкранного видео / двойное нажатие на корне — выход. Долгое «Назад» — меню.
+- MENU/SETTINGS — меню, SEARCH — адресная строка, CH+/CH−, PgUp/PgDn — прокрутка на экран.
+- Клавиши от экранной клавиатуры (FLAG_SOFT_KEYBOARD / VIRTUAL_KEYBOARD) не перехватываются.
+
+## Сборка
+- **Локально в облачной среде Claude собрать нельзя**: maven.google.com / maven.mozilla.org / gradle.org закрыты.
+  Всё собирается в **GitHub Actions** (`.github/workflows/build.yml`). Ошибки смотреть: `gh run list`, `gh run view <id> --log-failed`.
+- Gradle wrapper не используется: CI ставит Gradle 9.6.0 через `gradle/actions/setup-gradle`. AGP 9.5.3, JDK 17, compileSdk 36.
+- Версия GeckoView: CI берёт последний стабильный релиз из maven-metadata и передаёт `-PgeckoviewVersion=...`.
+- Каждый пуш в main → GitHub Release `v0.1.<run_number>` с `BekBrowser.apk`; хранятся 5 последних.
+  Постоянная ссылка: https://github.com/logas33d-code/BekBrowser/releases/latest/download/BekBrowser.apk
+- Подпись: секрет `SIGNING_KEYSTORE_B64` (base64 от JKS, alias `bek`, пароли `bekbrowser`). Без секрета — одноразовый
+  debug-ключ, и обновление поверх старой версии не встанет.
+- APK универсальный: arm64-v8a + armeabi-v7a.
+
+## Отладка
+- `adb logcat -s BekBrowser GeckoSession Gecko` — логи.
+- В рантайме включён `remoteDebuggingEnabled`: страницы можно отлаживать из десктопного Firefox (about:debugging).
+
+## Дальше (план)
+1. Первая рабочая сборка, проверка на обоих устройствах (курсор, клики, видео, uBO на тест-странице).
+2. Постоянный ключ подписи (секрет) → автообновление из GitHub Releases внутри приложения.
+3. Вкладки, закладки/плитки на домашней, история.
+4. Режим «прыжков по ссылкам» как альтернатива курсору; прокрутка внутренних блоков под курсором.
+5. Экран настроек uBO (вкл/выкл на сайте), DRM/Widevine при необходимости.

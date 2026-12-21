@@ -1,0 +1,62 @@
+plugins {
+    id("com.android.application")
+}
+
+val geckoviewVersion: String = (findProperty("geckoviewVersion") as String?) ?: "+"
+val ciVersionCode: Int = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
+
+// Ключ подписи берётся из CI (секрет SIGNING_KEYSTORE_B64). Без него релиз подписывается debug-ключом.
+val keystorePath: String? = System.getenv("BEK_KEYSTORE")?.takeIf { file(it).exists() }
+
+android {
+    namespace = "uz.bek.browser"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "uz.bek.browser"
+        minSdk = 26
+        // 34, а не 36: на 36 система перестаёт отдавать приложению кнопку «Назад» как обычную клавишу.
+        targetSdk = 34
+        versionCode = ciVersionCode
+        versionName = "0.1.$ciVersionCode"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    signingConfigs {
+        if (keystorePath != null) {
+            create("bek") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("BEK_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("BEK_KEY_ALIAS")
+                keyPassword = System.getenv("BEK_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = if (keystorePath != null) {
+                signingConfigs.getByName("bek")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+}
+
+dependencies {
+    implementation("org.mozilla.geckoview:geckoview:$geckoviewVersion")
+}

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BekBrowser</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: system-ui, "Roboto", sans-serif;
+    background: radial-gradient(ellipse at top, #1d2b3a 0%, #0b1016 70%);
+    color: #e8eef4;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 6vh 4vw;
+  }
+  h1 { font-weight: 600; font-size: 44px; margin: 0 0 4px; letter-spacing: .5px; }
+  .sub { color: #8aa0b4; font-size: 17px; margin-bottom: 4vh; }
+  form { width: min(760px, 92vw); display: flex; gap: 12px; margin-bottom: 5vh; }
+  input[type=search] {
+    flex: 1; font-size: 24px; padding: 16px 22px; border-radius: 16px;
+    border: 2px solid #2c3e50; background: #111a23; color: #fff; outline: none;
+  }
+  input[type=search]:focus, input[type=search]:hover { border-color: #4fc3f7; }
+  button {
+    font-size: 22px; padding: 0 28px; border-radius: 16px; border: 0;
+    background: #4fc3f7; color: #0b1016; font-weight: 600; cursor: pointer;
+  }
+  .grid {
+    display: grid; grid-template-columns: repeat(4, 180px); gap: 22px; justify-content: center;
+  }
+  a.tile {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    height: 130px; border-radius: 20px; background: #16222e; color: #e8eef4;
+    text-decoration: none; font-size: 19px; border: 2px solid transparent;
+    transition: transform .12s, border-color .12s, background .12s;
+  }
+  a.tile:hover { transform: scale(1.06); border-color: #4fc3f7; background: #1c2d3c; }
+  .ico {
+    width: 56px; height: 56px; border-radius: 16px; margin-bottom: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 28px; font-weight: 700; color: #fff;
+  }
+  .hint { margin-top: auto; color: #6c8196; font-size: 15px; text-align: center; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <h1>BekBrowser</h1>
+  <div class="sub">реклама блокируется uBlock Origin</div>
+
+  <form action="https://www.google.com/search" method="get">
+    <input type="search" name="q" placeholder="Поиск в Google или адрес" autocomplete="off">
+    <button type="submit">Найти</button>
+  </form>
+
+  <div class="grid">
+    <a class="tile" href="https://www.youtube.com/"><div class="ico" style="background:#e53935">▶</div>YouTube</a>
+    <a class="tile" href="https://www.google.com/"><div class="ico" style="background:#4285f4">G</div>Google</a>
+    <a class="tile" href="https://ru.wikipedia.org/"><div class="ico" style="background:#5f6b75">W</div>Википедия</a>
+    <a class="tile" href="https://d3ward.github.io/toolz/adblock.html"><div class="ico" style="background:#43a047">✓</div>Тест блокировщика</a>
+  </div>
+
+  <div class="hint">
+    Стрелки — курсор · OK — нажать · у края экрана — прокрутка · CH+/CH− — страница вверх/вниз<br>
+    Долгое OK или долгое «Назад» — меню (адрес, голос, домой, версия ПК/мобильная)
+  </div>
+</body>
+</html>

@@ -1,0 +1,121 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+
+      - name: Resolve latest stable GeckoView
+        id: gecko
+        run: |
+          set -euo pipefail
+          META=$(curl -fsSL https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml)
+          V=$(echo "$META" | grep -oP '(?<=<release>)[^<]+' | head -1)
+          if [ -z "$V" ]; then V=$(echo "$META" | grep -oP '(?<=<latest>)[^<]+' | head -1); fi
+          test -n "$V"
+          echo "GeckoView $V"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch uBlock Origin (Firefox build)
+        id: ubo
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ubo"
+          gh release download --repo gorhill/uBlock --pattern '*firefox*.xpi' --dir "$RUNNER_TEMP/ubo"
+          ls -la "$RUNNER_TEMP/ubo"
+          XPI=$(ls "$RUNNER_TEMP"/ubo/*firefox.signed.xpi 2>/dev/null | head -1 || true)
+          if [ -z "$XPI" ]; then XPI=$(ls "$RUNNER_TEMP"/ubo/*.xpi | head -1); fi
+          DEST=app/src/main/assets/extensions/ublock
+          rm -rf "$DEST" && mkdir -p "$DEST"
+          unzip -q "$XPI" -d "$DEST"
+          test -f "$DEST/manifest.json"
+          UV=$(python3 -c "import json;print(json.load(open('$DEST/manifest.json'))['version'])")
+          echo "uBlock Origin $UV from $(basename "$XPI")"
+          echo "version=$UV" >> "$GITHUB_OUTPUT"
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/bek.jks"
+            {
+              echo "BEK_KEYSTORE=$RUNNER_TEMP/bek.jks"
+              echo "BEK_KEYSTORE_PASSWORD=bekbrowser"
+              echo "BEK_KEY_ALIAS=bek"
+              echo "BEK_KEY_PASSWORD=bekbrowser"
+            } >> "$GITHUB_ENV"
+            echo "Signing with the persistent BekBrowser key"
+          else
+            echo "::warning::SIGNING_KEYSTORE_B64 is not set: APK is signed with a throwaway debug key, updates will require uninstalling the old version"
+          fi
+
+      - name: Build
+        run: >
+          gradle --no-daemon --stacktrace :app:assembleRelease
+          -PgeckoviewVersion=${{ steps.gecko.outputs.version }}
+          -PversionCode=${{ github.run_number }}
+
+      - name: Collect APK
+        run: |
+          set -euo pipefail
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          cp "$APK" BekBrowser.apk
+          ls -la BekBrowser.apk
+          sha256sum BekBrowser.apk | tee BekBrowser.apk.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BekBrowser-${{ github.run_number }}
+          path: BekBrowser.apk
+          retention-days: 14
+
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          TAG="v0.1.${{ github.run_number }}"
+          cat > notes.md <<EOF
+          Сборка ${{ github.run_number }} из коммита ${GITHUB_SHA::7}.
+
+          - GeckoView ${{ steps.gecko.outputs.version }}
+          - uBlock Origin ${{ steps.ubo.outputs.version }}
+
+          Прямая ссылка на последнюю версию (удобно вводить на ТВ):
+          https://github.com/${{ github.repository }}/releases/latest/download/BekBrowser.apk
+          EOF
+          gh release create "$TAG" BekBrowser.apk BekBrowser.apk.sha256 \
+            --repo "${{ github.repository }}" \
+            --title "BekBrowser 0.1.${{ github.run_number }}" \
+            --notes-file notes.md \
+            --latest
+          # Храним только 5 последних релизов
+          gh release list --repo "${{ github.repository }}" --limit 100 --json tagName --jq '.[5:][].tagName' |
+            while read -r old; do
+              gh release delete "$old" --repo "${{ github.repository }}" --yes --cleanup-tag || true
+            done
