@@ -49,7 +49,13 @@ final class AdBlocker {
     private AdBlocker() {
     }
 
-    static void install(final Context context, final GeckoRuntime runtime, final Callback cb) {
+    /**
+     * @param reinstall удалить и поставить uBO заново (одноразово, см. MainActivity.UBO_SETUP_VERSION):
+     *                  при первом запуске uBO сам включает региональные списки по языку браузера (ru → RU AdList),
+     *                  а у уже стоявшего uBO этот выбор был сделан без русского языка.
+     */
+    static void install(final Context context, final GeckoRuntime runtime, final boolean reinstall,
+                        final Callback cb) {
         final WebExtensionController controller = runtime.getWebExtensionController();
         controller.setPromptDelegate(new AutoApproveUbo());
 
@@ -62,6 +68,12 @@ final class AdBlocker {
         final boolean[] fresh = {false};
         controller.list().<WebExtension>then(list -> {
             WebExtension existing = find(list);
+            if (existing != null && reinstall) {
+                fresh[0] = true;
+                Log.i(TAG, "Reinstalling uBlock Origin for a fresh first run");
+                return controller.uninstall(existing)
+                        .<WebExtension>then(v -> installFromApk(context, controller, bundled));
+            }
             if (existing != null && existing.metaData != null && bundled.equals(existing.metaData.version)) {
                 if (!existing.metaData.enabled) {
                     return controller.enable(existing, WebExtensionController.EnableSource.USER);
@@ -69,15 +81,7 @@ final class AdBlocker {
                 return GeckoResult.fromValue(existing);
             }
             fresh[0] = true;
-            File xpi = new File(context.getFilesDir(), "ublock.xpi");
-            try {
-                copyAsset(context, ASSET_XPI, xpi);
-            } catch (IOException e) {
-                return GeckoResult.fromException(e);
-            }
-            Log.i(TAG, "Installing uBlock Origin " + bundled + " from " + xpi);
-            return controller.install(Uri.fromFile(xpi).toString(),
-                    WebExtensionController.INSTALLATION_METHOD_FROM_FILE);
+            return installFromApk(context, controller, bundled);
         }).accept(ext -> {
             String v = ext != null && ext.metaData != null && ext.metaData.version != null
                     ? ext.metaData.version : bundled;
@@ -86,6 +90,28 @@ final class AdBlocker {
         }, e -> {
             Log.e(TAG, "uBlock Origin failed", e);
             cb.onError(describe(e) + recentLog());
+        });
+    }
+
+    private static GeckoResult<WebExtension> installFromApk(Context context, WebExtensionController controller,
+                                                            String bundled) {
+        File xpi = new File(context.getFilesDir(), "ublock.xpi");
+        try {
+            copyAsset(context, ASSET_XPI, xpi);
+        } catch (IOException e) {
+            return GeckoResult.fromException(e);
+        }
+        Log.i(TAG, "Installing uBlock Origin " + bundled + " from " + xpi);
+        return controller.install(Uri.fromFile(xpi).toString(),
+                WebExtensionController.INSTALLATION_METHOD_FROM_FILE);
+    }
+
+    /** Адрес страницы настроек uBO (вкладка «Списки фильтров») или null, если uBO ещё не готов. */
+    static GeckoResult<String> settingsUrl(GeckoRuntime runtime) {
+        return runtime.getWebExtensionController().list().<String>then(list -> {
+            WebExtension ext = find(list);
+            String url = ext != null && ext.metaData != null ? ext.metaData.optionsPageUrl : null;
+            return GeckoResult.fromValue(url != null ? url + "#3p-filters.html" : null);
         });
     }
 

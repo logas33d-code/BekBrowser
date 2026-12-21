@@ -10,42 +10,44 @@
   html, body { margin: 0; height: 100%; }
   body {
     font-family: system-ui, "Roboto", sans-serif;
-    background: radial-gradient(ellipse at top, #1d2b3a 0%, #0b1016 70%);
-    color: #e8eef4;
+    background: radial-gradient(ellipse at top, #2a1240 0%, #0d0716 70%);
+    color: #f4eef6;
     display: flex; flex-direction: column; align-items: center;
     padding: 6vh 4vw;
   }
-  h1 { font-weight: 600; font-size: 44px; margin: 0 0 4px; letter-spacing: .5px; }
-  .sub { color: #8aa0b4; font-size: 17px; margin-bottom: 4vh; }
+  h1 { font-weight: 700; font-size: 44px; margin: 0 0 4px; letter-spacing: .5px; }
+  .logo { width: 112px; height: 112px; image-rendering: pixelated; margin-bottom: 14px; }
+  .sub { color: #ff3ea5; font-size: 17px; margin-bottom: 4vh; }
   form { width: min(760px, 92vw); display: flex; gap: 12px; margin-bottom: 5vh; }
   input[type=search] {
     flex: 1; font-size: 24px; padding: 16px 22px; border-radius: 16px;
-    border: 2px solid #2c3e50; background: #111a23; color: #fff; outline: none;
+    border: 2px solid #3d2452; background: #160b22; color: #fff; outline: none;
   }
-  input[type=search]:focus, input[type=search]:hover { border-color: #4fc3f7; }
+  input[type=search]:focus, input[type=search]:hover { border-color: #ff3ea5; }
   button {
     font-size: 22px; padding: 0 28px; border-radius: 16px; border: 0;
-    background: #4fc3f7; color: #0b1016; font-weight: 600; cursor: pointer;
+    background: #ff3ea5; color: #160b22; font-weight: 600; cursor: pointer;
   }
   .grid {
     display: grid; grid-template-columns: repeat(3, 200px); gap: 22px; justify-content: center;
   }
   a.tile {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    height: 130px; border-radius: 20px; background: #16222e; color: #e8eef4;
+    height: 130px; border-radius: 20px; background: #1f1030; color: #f4eef6;
     text-decoration: none; font-size: 19px; border: 2px solid transparent;
     transition: transform .12s, border-color .12s, background .12s;
   }
-  a.tile:hover { transform: scale(1.06); border-color: #4fc3f7; background: #1c2d3c; }
+  a.tile:hover { transform: scale(1.06); border-color: #ff3ea5; background: #2a1640; }
   .ico {
     width: 56px; height: 56px; border-radius: 16px; margin-bottom: 10px;
     display: flex; align-items: center; justify-content: center;
     font-size: 28px; font-weight: 700; color: #fff;
   }
-  .hint { margin-top: auto; color: #6c8196; font-size: 15px; text-align: center; line-height: 1.6; }
+  .hint { margin-top: auto; color: #8a7398; font-size: 15px; text-align: center; line-height: 1.6; }
 </style>
 </head>
 <body>
+  <img class="logo" src="logo.png" alt="">
   <h1>BekBrowser</h1>
   <div class="sub">реклама блокируется uBlock Origin</div>
 

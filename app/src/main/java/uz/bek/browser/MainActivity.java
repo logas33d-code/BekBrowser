@@ -43,6 +43,9 @@ public class MainActivity extends Activity {
 
     private static final String PREF_DESKTOP = "desktop_mode";
     private static final String PREF_LAST_URL = "last_url";
+    /** Номер «настройки с нуля» uBO: увеличить, если нужно ещё раз переставить его у всех. 1 — русские фильтры. */
+    private static final String PREF_UBO_SETUP = "ubo_setup";
+    private static final int UBO_SETUP_VERSION = 1;
 
     /** Один движок на весь процесс. */
     private static GeckoRuntime sRuntime;
@@ -111,6 +114,8 @@ public class MainActivity extends Activity {
         }
         GeckoRuntimeSettings settings = new GeckoRuntimeSettings.Builder()
                 .aboutConfigEnabled(true)
+                // Русский язык для сайтов и для uBO (он по языку сам включает RU AdList)
+                .locales(new String[]{"ru-RU", "en-US"})
                 // Настройки движка под ТВ-приставку (кэш, анимации, память) — см. GeckoTuning
                 .configFilePath(GeckoTuning.writeConfig(getApplicationContext()))
                 // Отладка выключена: вывод консоли сайтов в лог и отладочный порт тратят ресурсы
@@ -123,12 +128,14 @@ public class MainActivity extends Activity {
 
     /** uBlock Origin: ставится из APK при первом запуске и обновляется вместе с браузером (см. AdBlocker). */
     private void installAdBlocker() {
-        AdBlocker.install(getApplicationContext(), sRuntime, new AdBlocker.Callback() {
+        final boolean reinstall = prefs.getInt(PREF_UBO_SETUP, 0) < UBO_SETUP_VERSION;
+        AdBlocker.install(getApplicationContext(), sRuntime, reinstall, new AdBlocker.Callback() {
             @Override
             public void onReady(String version, boolean freshInstall) {
+                prefs.edit().putInt(PREF_UBO_SETUP, UBO_SETUP_VERSION).apply();
                 if (freshInstall) {
                     Toast.makeText(MainActivity.this,
-                            "Блокировщик рекламы включён (uBlock Origin " + version + ")",
+                            "Блокировщик рекламы включён (uBlock Origin " + version + ", русские фильтры)",
                             Toast.LENGTH_LONG).show();
                 }
             }
@@ -148,7 +155,7 @@ public class MainActivity extends Activity {
     }
 
     private GeckoSession createSession() {
-        boolean desktop = prefs.getBoolean(PREF_DESKTOP, true);
+        boolean desktop = desktopMode();
         GeckoSessionSettings settings = new GeckoSessionSettings.Builder()
                 .usePrivateMode(false)
                 .userAgentMode(desktop
@@ -256,6 +263,14 @@ public class MainActivity extends Activity {
         });
     }
 
+    /**
+     * ПК-версии сайтов по умолчанию только на устройствах от 3 ГБ памяти (проектор);
+     * на приставках с 2 ГБ — мобильные, они в разы легче. Выбор в меню запоминается и важнее этого.
+     */
+    private boolean desktopMode() {
+        return prefs.getBoolean(PREF_DESKTOP, !GeckoTuning.isLowRam(this));
+    }
+
     /** Полоса вверху + подпись «Загрузка: сайт… N%» внизу слева. */
     private void setLoading(boolean on, String host, int percent) {
         loading = on;
@@ -277,7 +292,8 @@ public class MainActivity extends Activity {
     }
 
     private static String hostOf(String url) {
-        if (url == null || url.startsWith("resource:") || url.startsWith("about:")) {
+        if (url == null || url.startsWith("resource:") || url.startsWith("about:")
+                || url.startsWith("moz-extension:")) {
             return "";
         }
         String h = Uri.parse(url).getHost();
@@ -329,7 +345,8 @@ public class MainActivity extends Activity {
             session.setActive(false);
         }
         cursor.releaseAll();
-        if (currentUrl != null && !currentUrl.startsWith("about:")) {
+        // Страницы браузера и расширений не запоминаем: адрес настроек uBO меняется при переустановке
+        if (currentUrl != null && !currentUrl.startsWith("about:") && !currentUrl.startsWith("moz-extension:")) {
             prefs.edit().putString(PREF_LAST_URL, currentUrl).apply();
         }
     }
@@ -469,7 +486,7 @@ public class MainActivity extends Activity {
 
     private void showMenu() {
         cursor.releaseAll();
-        final boolean desktop = prefs.getBoolean(PREF_DESKTOP, true);
+        final boolean desktop = desktopMode();
         final ArrayList<String> items = new ArrayList<>();
         final ArrayList<Runnable> actions = new ArrayList<>();
 
@@ -488,6 +505,8 @@ public class MainActivity extends Activity {
         items.add(desktop ? "Версия сайтов: ПК (переключить на мобильную)"
                 : "Версия сайтов: мобильная (переключить на ПК)");
         actions.add(() -> setDesktopMode(!desktop));
+        items.add("Настройки блокировщика рекламы");
+        actions.add(this::openAdBlockerSettings);
         items.add("Проверить обновления");
         actions.add(() -> updater.check(true));
         items.add("Выход");
@@ -497,6 +516,17 @@ public class MainActivity extends Activity {
                 .setTitle("BekBrowser " + Updater.currentVersionName(this))
                 .setItems(items.toArray(new String[0]), (d, which) -> actions.get(which).run())
                 .show();
+    }
+
+    private void openAdBlockerSettings() {
+        AdBlocker.settingsUrl(sRuntime).accept(url -> {
+            if (url != null) {
+                load(url);
+            } else {
+                Toast.makeText(this, "Блокировщик ещё запускается, попробуйте через пару секунд",
+                        Toast.LENGTH_LONG).show();
+            }
+        }, e -> Toast.makeText(this, "Не удалось открыть настройки блокировщика", Toast.LENGTH_LONG).show());
     }
 
     private void setDesktopMode(boolean desktop) {

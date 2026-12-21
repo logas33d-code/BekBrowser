@@ -15,7 +15,7 @@
         android:layout_width="match_parent"
         android:layout_height="6dp"
         android:layout_gravity="top"
-        android:progressTint="#FF4FC3F7"
+        android:progressTint="#FFFF3EA5"
         android:progressBackgroundTint="#33FFFFFF"
         android:indeterminate="false"
         android:max="100"
@@ -33,7 +33,7 @@
         android:paddingVertical="8dp"
         android:singleLine="true"
         android:ellipsize="middle"
-        android:textColor="#FFE8EEF4"
+        android:textColor="#FFF4EEF6"
         android:textSize="16sp"
         android:visibility="gone" />
 
@@ -46,7 +46,7 @@
         android:background="@drawable/status_bg"
         android:paddingHorizontal="16dp"
         android:paddingVertical="8dp"
-        android:textColor="#FFE8EEF4"
+        android:textColor="#FFF4EEF6"
         android:textSize="16sp"
         android:visibility="gone" />
 
