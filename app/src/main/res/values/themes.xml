@@ -3,5 +3,27 @@
     <style name="Theme.BekBrowser" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:colorAccent">#FFFF3EA5</item>
+        <item name="android:alertDialogTheme">@style/BekDialog</item>
+    </style>
+
+    <!-- Диалоги и меню браузера: фирменные цвета и плавное появление (0.1.14) -->
+    <style name="BekDialog" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="android:windowAnimationStyle">@style/BekDialogAnim</item>
+        <item name="android:windowMinWidthMajor">45%</item>
+        <item name="android:windowMinWidthMinor">60%</item>
+        <item name="android:backgroundDimAmount">0.55</item>
+        <item name="android:colorBackground">#FF1F1030</item>
+        <item name="android:colorAccent">#FFFF3EA5</item>
+        <item name="android:colorControlActivated">#FFFF3EA5</item>
+        <item name="android:colorControlHighlight">#66FF3EA5</item>
+        <item name="android:textColorPrimary">#FFF4EEF6</item>
+        <item name="android:textColorSecondary">#FFC9B5D6</item>
+        <item name="android:textColorAlertDialogListItem">#FFF4EEF6</item>
+    </style>
+
+    <style name="BekDialogAnim">
+        <item name="android:windowEnterAnimation">@anim/dialog_in</item>
+        <item name="android:windowExitAnimation">@anim/dialog_out</item>
     </style>
 </resources>

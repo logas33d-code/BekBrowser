@@ -36,7 +36,16 @@ final class CursorController implements Choreographer.FrameCallback {
     private final boolean[] pressed = new boolean[4];
     private final float minSpeed;   // px/с
     private final float maxSpeed;   // px/с
-    private final float accel;      // px/с²
+    /** За сколько секунд после «точной» фазы курсор плавно (smoothstep) разгоняется до максимума. */
+    private static final float RAMP_S = 0.85f;
+    /** Инерция: скорость догоняет нужную за ~TAU (плавный старт и мягкая остановка без «рывка»). */
+    private static final float TAU_S = 0.045f;
+    /** Тормозим быстрее, чем разгоняемся: отпустил кнопку — курсор почти сразу встаёт (на макс. скорости ~3 см на ТВ). */
+    private static final float TAU_STOP_S = 0.025f;
+    /** Ниже этой скорости (px/с) считаем, что курсор остановился. */
+    private final float stopSpeed;
+    private float vx;
+    private float vy;
 
     private GeckoSession session;
     private float x = -1;
@@ -52,7 +61,7 @@ final class CursorController implements Choreographer.FrameCallback {
     private final Runnable hide = new Runnable() {
         @Override
         public void run() {
-            view.animate().alpha(0f).setDuration(300).start();
+            view.animate().alpha(0f).setDuration(350).start();
         }
     };
 
@@ -63,7 +72,7 @@ final class CursorController implements Choreographer.FrameCallback {
         float d = gecko.getResources().getDisplayMetrics().density;
         minSpeed = 150 * d;
         maxSpeed = 1400 * d;
-        accel = 1600 * d;
+        stopSpeed = 6 * d;
         gecko.post(this::centerIfNeeded);
     }
 
@@ -85,20 +94,30 @@ final class CursorController implements Choreographer.FrameCallback {
         onUserActivity();
     }
 
-    /** Любое нажатие на пульте показывает курсор; без активности он прячется. */
+    /** Любое нажатие на пульте показывает курсор (плавно, если он был спрятан); без активности он прячется. */
     void onUserActivity() {
         handler.removeCallbacks(hide);
-        view.animate().cancel();
-        view.setAlpha(1f);
+        if (view.getAlpha() < 1f) {
+            view.animate().cancel();
+            view.animate().alpha(1f).setDuration(120).start();
+        }
         handler.postDelayed(hide, fullscreen ? HIDE_DELAY_FULLSCREEN_MS : HIDE_DELAY_MS);
     }
 
+    /** Страница сообщила, что под курсором ссылка/кнопка (курсор «рука»). */
+    void setHot(boolean hot) {
+        view.setHot(hot);
+    }
+
     void setPressed(int dir, boolean down) {
+        boolean wasMoving = anyPressed();
         pressed[dir] = down;
         onUserActivity();
+        if (down && !wasMoving) {
+            pressStartNanos = System.nanoTime(); // разгон заново, даже если курсор ещё «доезжает» по инерции
+        }
         if (down && !running) {
             running = true;
-            pressStartNanos = System.nanoTime();
             lastFrameNanos = 0;
             Choreographer.getInstance().postFrameCallback(this);
         }
@@ -108,6 +127,8 @@ final class CursorController implements Choreographer.FrameCallback {
         for (int i = 0; i < pressed.length; i++) {
             pressed[i] = false;
         }
+        vx = 0f;
+        vy = 0f;
     }
 
     private boolean anyPressed() {
@@ -116,29 +137,46 @@ final class CursorController implements Choreographer.FrameCallback {
 
     @Override
     public void doFrame(long frameTimeNanos) {
-        if (!anyPressed()) {
-            running = false;
-            hover(); // финальная позиция — чтобы меню/подсветка на сайте точно совпали с курсором
-            return;
-        }
-        float dx = (pressed[RIGHT] ? 1f : 0f) - (pressed[LEFT] ? 1f : 0f);
-        float dy = (pressed[DOWN] ? 1f : 0f) - (pressed[UP] ? 1f : 0f);
-        if (dx != 0f && dy != 0f) {
-            dx *= 0.7071f;
-            dy *= 0.7071f;
-        }
-
+        boolean keys = anyPressed();
         float dt = lastFrameNanos == 0
                 ? 1f / 60f
                 : Math.min(0.05f, (frameTimeNanos - lastFrameNanos) / 1e9f);
         lastFrameNanos = frameTimeNanos;
-        float held = Math.max(0f, (frameTimeNanos - pressStartNanos) / 1e9f);
-        float speed = Math.min(maxSpeed, minSpeed + accel * Math.max(0f, held - PRECISE_PHASE_S));
+
+        // Нужная скорость: направление × разгон по плавной кривой (smoothstep)
+        float tx = 0f;
+        float ty = 0f;
+        if (keys) {
+            float dx = (pressed[RIGHT] ? 1f : 0f) - (pressed[LEFT] ? 1f : 0f);
+            float dy = (pressed[DOWN] ? 1f : 0f) - (pressed[UP] ? 1f : 0f);
+            if (dx != 0f && dy != 0f) {
+                dx *= 0.7071f;
+                dy *= 0.7071f;
+            }
+            float held = Math.max(0f, (frameTimeNanos - pressStartNanos) / 1e9f);
+            float t = Math.max(0f, Math.min(1f, (held - PRECISE_PHASE_S) / RAMP_S));
+            float speed = minSpeed + (maxSpeed - minSpeed) * (t * t * (3f - 2f * t));
+            tx = dx * speed;
+            ty = dy * speed;
+        }
+
+        // Инерция: фактическая скорость плавно догоняет нужную — мягкий старт и остановка
+        float k = 1f - (float) Math.exp(-dt / (keys ? TAU_S : TAU_STOP_S));
+        vx += (tx - vx) * k;
+        vy += (ty - vy) * k;
+
+        if (!keys && Math.abs(vx) < stopSpeed && Math.abs(vy) < stopSpeed) {
+            vx = 0f;
+            vy = 0f;
+            running = false;
+            hover(); // финальная позиция — чтобы меню/подсветка на сайте точно совпали с курсором
+            return;
+        }
 
         float w = gecko.getWidth();
         float h = gecko.getHeight();
-        float nx = x + dx * speed * dt;
-        float ny = y + dy * speed * dt;
+        float nx = x + vx * dt;
+        float ny = y + vy * dt;
         float overX = 0f;
         float overY = 0f;
         if (nx < 0f) {
@@ -198,6 +236,7 @@ final class CursorController implements Choreographer.FrameCallback {
      */
     void click() {
         onUserActivity();
+        view.pulse();
         final long downTime = SystemClock.uptimeMillis();
         MotionEvent down = mouse(downTime, downTime, MotionEvent.ACTION_DOWN, MotionEvent.BUTTON_PRIMARY, 1f);
         gecko.dispatchTouchEvent(down);

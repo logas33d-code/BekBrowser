@@ -26,7 +26,7 @@ final class BrowserPrompts implements GeckoSession.PromptDelegate {
     @Override
     public GeckoResult<PromptResponse> onAlertPrompt(GeckoSession session, AlertPrompt prompt) {
         final GeckoResult<PromptResponse> res = new GeckoResult<>();
-        new AlertDialog.Builder(activity)
+        new AlertDialog.Builder(activity, R.style.BekDialog)
                 .setTitle(prompt.title)
                 .setMessage(prompt.message)
                 .setPositiveButton(android.R.string.ok, null)
@@ -39,7 +39,7 @@ final class BrowserPrompts implements GeckoSession.PromptDelegate {
     public GeckoResult<PromptResponse> onButtonPrompt(GeckoSession session, ButtonPrompt prompt) {
         final GeckoResult<PromptResponse> res = new GeckoResult<>();
         final boolean[] done = {false};
-        new AlertDialog.Builder(activity)
+        new AlertDialog.Builder(activity, R.style.BekDialog)
                 .setTitle(prompt.title)
                 .setMessage(prompt.message)
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
@@ -69,7 +69,7 @@ final class BrowserPrompts implements GeckoSession.PromptDelegate {
         if (prompt.defaultValue != null) {
             input.setText(prompt.defaultValue);
         }
-        new AlertDialog.Builder(activity)
+        new AlertDialog.Builder(activity, R.style.BekDialog)
                 .setTitle(prompt.title)
                 .setMessage(prompt.message)
                 .setView(input)
@@ -96,7 +96,7 @@ final class BrowserPrompts implements GeckoSession.PromptDelegate {
         flatten(prompt.choices, flat, labels, "");
         final String[] items = labels.toArray(new String[0]);
 
-        AlertDialog.Builder b = new AlertDialog.Builder(activity).setTitle(prompt.title);
+        AlertDialog.Builder b = new AlertDialog.Builder(activity, R.style.BekDialog).setTitle(prompt.title);
 
         if (prompt.type == ChoicePrompt.Type.MULTIPLE) {
             final boolean[] checked = new boolean[flat.size()];

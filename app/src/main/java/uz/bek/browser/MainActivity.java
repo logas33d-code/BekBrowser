@@ -12,6 +12,7 @@ import android.text.InputType;
 import android.util.Log;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
+import android.view.PointerIcon;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -57,6 +58,7 @@ public class MainActivity extends Activity {
     private ProgressBar progress;
     private TextView loadStatus;
     private Updater updater;
+    private PointerIcon handIcon;
     private boolean loading;
     private int loadPercent;
     private String loadingHost = "";
@@ -81,6 +83,7 @@ public class MainActivity extends Activity {
         geckoView = findViewById(R.id.gecko_view);
         progress = findViewById(R.id.progress);
         loadStatus = findViewById(R.id.load_status);
+        handIcon = PointerIcon.getSystemIcon(this, PointerIcon.TYPE_HAND);
         CursorView cursorView = findViewById(R.id.cursor_view);
 
         ensureRuntime();
@@ -147,7 +150,7 @@ public class MainActivity extends Activity {
                 if (isFinishing()) {
                     return;
                 }
-                new AlertDialog.Builder(MainActivity.this)
+                new AlertDialog.Builder(MainActivity.this, R.style.BekDialog)
                         .setTitle("Блокировщик рекламы не загрузился")
                         .setMessage(details)
                         .setPositiveButton(android.R.string.ok, null)
@@ -229,6 +232,14 @@ public class MainActivity extends Activity {
         });
         s.setContentDelegate(new GeckoSession.ContentDelegate() {
             @Override
+            public void onPointerIconChange(GeckoSession session, PointerIcon icon) {
+                // Страница показывает «руку» над ссылками и кнопками — подсвечиваем наш курсор
+                if (cursor != null) {
+                    cursor.setHot(icon != null && icon.equals(handIcon));
+                }
+            }
+
+            @Override
             public void onFullScreen(GeckoSession session, boolean fullScreen) {
                 fullscreen = fullScreen;
                 if (cursor != null) {
@@ -273,24 +284,59 @@ public class MainActivity extends Activity {
         return prefs.getBoolean(PREF_DESKTOP, !GeckoTuning.isLowRam(this));
     }
 
-    /** Полоса вверху + подпись «Загрузка: сайт… N%» внизу слева. */
+    /** Полоса вверху + подпись «Загрузка: сайт… N%» внизу слева. Всё появляется и исчезает плавно. */
     private void setLoading(boolean on, String host, int percent) {
+        boolean wasLoading = loading;
         loading = on;
         if (!on) {
-            progress.setVisibility(View.GONE);
-            loadStatus.setVisibility(View.GONE);
+            if (progress.getVisibility() == View.VISIBLE) {
+                progress.setProgress(100, true);
+                fadeOut(progress, 250);
+            }
+            fadeOut(loadStatus, 200);
             return;
         }
         loadingHost = host != null ? host : "";
-        loadPercent = Math.max(percent, 3);
-        progress.setProgress(loadPercent);
-        progress.setVisibility(View.VISIBLE);
+        int value = Math.max(percent, 3);
+        if (!wasLoading || value < loadPercent) {
+            progress.setProgress(value, false);
+        } else {
+            progress.setProgress(value, true);
+        }
+        loadPercent = value;
+        fadeIn(progress, 120, 0f);
         if (loadingHost.isEmpty()) {
-            loadStatus.setVisibility(View.GONE);
+            fadeOut(loadStatus, 200);
         } else {
             loadStatus.setText("Загрузка: " + loadingHost + "… " + loadPercent + "%  ·  «Назад» — отменить");
-            loadStatus.setVisibility(View.VISIBLE);
+            fadeIn(loadStatus, 180, 12f);
         }
+    }
+
+    /** Плавное появление: из прозрачности и чуть снизу (slideDp). */
+    static void fadeIn(View v, long ms, float slideDp) {
+        if (v.getVisibility() == View.VISIBLE && v.getAlpha() == 1f) {
+            return;
+        }
+        v.animate().cancel();
+        if (v.getVisibility() != View.VISIBLE) {
+            v.setAlpha(0f);
+            v.setTranslationY(slideDp * v.getResources().getDisplayMetrics().density);
+            v.setVisibility(View.VISIBLE);
+        }
+        v.animate().alpha(1f).translationY(0f).setDuration(ms)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
+    static void fadeOut(View v, long ms) {
+        if (v.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        v.animate().cancel();
+        v.animate().alpha(0f).setDuration(ms).withEndAction(() -> {
+            v.setVisibility(View.GONE);
+            v.setAlpha(1f);
+        }).start();
     }
 
     private static String hostOf(String url) {
@@ -510,7 +556,7 @@ public class MainActivity extends Activity {
         items.add("Выход");
         actions.add(this::finish);
 
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.BekDialog)
                 .setTitle("BekBrowser " + Updater.currentVersionName(this))
                 .setItems(items.toArray(new String[0]), (d, which) -> actions.get(which).run())
                 .show();
@@ -550,7 +596,7 @@ public class MainActivity extends Activity {
             input.selectAll();
         }
 
-        final AlertDialog dialog = new AlertDialog.Builder(this)
+        final AlertDialog dialog = new AlertDialog.Builder(this, R.style.BekDialog)
                 .setTitle("Адрес или поиск")
                 .setView(input)
                 .setPositiveButton("Открыть", (d, w) -> load(UrlUtils.toUrl(input.getText().toString())))
