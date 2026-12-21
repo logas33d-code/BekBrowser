@@ -17,14 +17,17 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
+import org.mozilla.geckoview.AllowOrDeny;
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoRuntime;
 import org.mozilla.geckoview.GeckoRuntimeSettings;
 import org.mozilla.geckoview.GeckoSession;
 import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
+import org.mozilla.geckoview.WebRequestError;
 
 import java.util.ArrayList;
 
@@ -49,7 +52,11 @@ public class MainActivity extends Activity {
     private GeckoSession session;
     private CursorController cursor;
     private ProgressBar progress;
+    private TextView loadStatus;
     private Updater updater;
+    private boolean loading;
+    private int loadPercent;
+    private String loadingHost = "";
 
     private String currentUrl = HOME_URL;
     private boolean canGoBack;
@@ -69,6 +76,7 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("bekbrowser", MODE_PRIVATE);
         geckoView = findViewById(R.id.gecko_view);
         progress = findViewById(R.id.progress);
+        loadStatus = findViewById(R.id.load_status);
         CursorView cursorView = findViewById(R.id.cursor_view);
 
         ensureRuntime();
@@ -162,6 +170,23 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession session, LoadRequest request) {
+                // Показываем, куда идём, сразу — даже если сайт долго не отвечает
+                if (request.target == TARGET_WINDOW_CURRENT && !request.uri.startsWith("data:")) {
+                    setLoading(true, hostOf(request.uri), 0);
+                }
+                return GeckoResult.fromValue(AllowOrDeny.ALLOW);
+            }
+
+            @Override
+            public GeckoResult<String> onLoadError(GeckoSession session, String uri, WebRequestError error) {
+                Log.w(TAG, "Load error " + uri + " category=" + (error != null ? error.category : -1)
+                        + " code=" + (error != null ? error.code : -1));
+                setLoading(false, null, 0);
+                return GeckoResult.fromValue(ErrorPage.dataUri(uri, error));
+            }
+
+            @Override
             public GeckoResult<GeckoSession> onNewSession(GeckoSession session, String uri) {
                 // Вкладок пока нет: ссылки «в новом окне» открываем здесь же
                 geckoView.post(() -> load(uri));
@@ -171,20 +196,24 @@ public class MainActivity extends Activity {
         s.setProgressDelegate(new GeckoSession.ProgressDelegate() {
             @Override
             public void onPageStart(GeckoSession session, String url) {
-                currentUrl = url;
-                progress.setProgress(5);
-                progress.setVisibility(View.VISIBLE);
+                if (!url.startsWith("data:")) {
+                    currentUrl = url;
+                }
+                setLoading(true, hostOf(url), 5);
             }
 
             @Override
             public void onProgressChange(GeckoSession session, int value) {
-                progress.setProgress(value);
-                progress.setVisibility(value >= 100 ? View.GONE : View.VISIBLE);
+                if (value >= 100) {
+                    setLoading(false, null, 100);
+                } else if (loading) {
+                    setLoading(true, loadingHost, value);
+                }
             }
 
             @Override
             public void onPageStop(GeckoSession session, boolean success) {
-                progress.setVisibility(View.GONE);
+                setLoading(false, null, 100);
             }
         });
         s.setContentDelegate(new GeckoSession.ContentDelegate() {
@@ -223,6 +252,34 @@ public class MainActivity extends Activity {
             cursor.setSession(session);
             load(currentUrl);
         });
+    }
+
+    /** Полоса вверху + подпись «Загрузка: сайт… N%» внизу слева. */
+    private void setLoading(boolean on, String host, int percent) {
+        loading = on;
+        if (!on) {
+            progress.setVisibility(View.GONE);
+            loadStatus.setVisibility(View.GONE);
+            return;
+        }
+        loadingHost = host != null ? host : "";
+        loadPercent = Math.max(percent, 3);
+        progress.setProgress(loadPercent);
+        progress.setVisibility(View.VISIBLE);
+        if (loadingHost.isEmpty()) {
+            loadStatus.setVisibility(View.GONE);
+        } else {
+            loadStatus.setText("Загрузка: " + loadingHost + "… " + loadPercent + "%  ·  «Назад» — отменить");
+            loadStatus.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private static String hostOf(String url) {
+        if (url == null || url.startsWith("resource:") || url.startsWith("about:")) {
+            return "";
+        }
+        String h = Uri.parse(url).getHost();
+        return h != null ? h : "";
     }
 
     private void load(String url) {
@@ -374,7 +431,12 @@ public class MainActivity extends Activity {
     }
 
     private void onBackShort() {
-        if (fullscreen) {
+        if (loading) {
+            // Сайт долго не открывается — «Назад» отменяет загрузку, текущая страница снова отвечает
+            session.stop();
+            setLoading(false, null, 0);
+            Toast.makeText(this, "Загрузка отменена", Toast.LENGTH_SHORT).show();
+        } else if (fullscreen) {
             session.exitFullScreen();
         } else if (canGoBack) {
             session.goBack();

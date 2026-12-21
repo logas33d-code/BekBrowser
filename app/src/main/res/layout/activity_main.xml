@@ -22,6 +22,22 @@
         android:visibility="gone" />
 
     <TextView
+        android:id="@+id/load_status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_margin="24dp"
+        android:background="@drawable/status_bg"
+        android:maxWidth="640dp"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp"
+        android:singleLine="true"
+        android:ellipsize="middle"
+        android:textColor="#FFE8EEF4"
+        android:textSize="16sp"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/update_status"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

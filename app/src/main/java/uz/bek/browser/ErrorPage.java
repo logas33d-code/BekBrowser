@@ -1,0 +1,71 @@
+package uz.bek.browser;
+
+import android.net.Uri;
+import android.text.TextUtils;
+import android.util.Base64;
+
+import org.mozilla.geckoview.WebRequestError;
+
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Страница ошибки загрузки. Без неё GeckoView при сбое ничего не показывает: старая страница остаётся
+ * на экране и выглядит «зависшей» (так было с «Тестом блокировщика» в 0.1.7–0.1.8).
+ */
+final class ErrorPage {
+
+    private ErrorPage() {
+    }
+
+    static String dataUri(String uri, WebRequestError error) {
+        String host = uri != null ? Uri.parse(uri).getHost() : null;
+        String reason = reason(error);
+        String code = error != null
+                ? "категория " + error.category + ", код 0x" + Integer.toHexString(error.code)
+                : "";
+        String safeUri = TextUtils.htmlEncode(uri != null ? uri : "");
+        String html = "<!DOCTYPE html><html lang=\"ru\"><head><meta charset=\"utf-8\">"
+                + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+                + "<title>Не удалось открыть</title><style>"
+                + "body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;"
+                + "justify-content:center;background:#0b1016;color:#e8eef4;font-family:system-ui,sans-serif;"
+                + "padding:0 6vw;text-align:center}"
+                + "h1{font-size:34px;margin:0 0 12px}p{font-size:20px;color:#a9bccd;max-width:820px;line-height:1.5}"
+                + ".u{font-size:16px;color:#6c8196;word-break:break-all}"
+                + "a{display:inline-block;margin:24px 10px 0;padding:14px 28px;border-radius:14px;font-size:20px;"
+                + "text-decoration:none;background:#16222e;color:#e8eef4;border:2px solid #2c3e50}"
+                + "a:hover{border-color:#4fc3f7}a.p{background:#4fc3f7;color:#0b1016;border-color:#4fc3f7}"
+                + "</style></head><body>"
+                + "<h1>Не удалось открыть " + TextUtils.htmlEncode(host != null ? host : "страницу") + "</h1>"
+                + "<p>" + TextUtils.htmlEncode(reason) + "</p>"
+                + "<p class=\"u\">" + safeUri + "<br>" + TextUtils.htmlEncode(code) + "</p>"
+                + "<div><a class=\"p\" href=\"" + safeUri + "\">Попробовать снова</a></div>"
+                + "<p class=\"u\">Домой — долгое OK → «Домой»</p>"
+                + "</body></html>";
+        return "data:text/html;charset=utf-8;base64,"
+                + Base64.encodeToString(html.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+    }
+
+    private static String reason(WebRequestError e) {
+        if (e == null) {
+            return "Неизвестная ошибка.";
+        }
+        switch (e.code) {
+            case WebRequestError.ERROR_UNKNOWN_HOST:
+                return "Сайт не найден: адрес не определяется (DNS). Возможно, опечатка или сайт заблокирован провайдером.";
+            case WebRequestError.ERROR_NET_TIMEOUT:
+                return "Сайт слишком долго не отвечает. Возможно, он недоступен из вашей сети.";
+            case WebRequestError.ERROR_CONNECTION_REFUSED:
+                return "Сайт отказал в соединении.";
+            case WebRequestError.ERROR_NET_RESET:
+                return "Соединение оборвалось. Возможно, сайт блокируется провайдером.";
+            case WebRequestError.ERROR_OFFLINE:
+                return "Нет подключения к интернету.";
+            case WebRequestError.ERROR_SECURITY_SSL:
+            case WebRequestError.ERROR_SECURITY_BAD_CERT:
+                return "Ошибка защищённого соединения (сертификат). Проверьте дату и время на устройстве.";
+            default:
+                return "Страница не загрузилась.";
+        }
+    }
+}
