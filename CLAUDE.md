@@ -29,7 +29,8 @@
 
 ## Управление (MainActivity.dispatchKeyEvent)
 - Стрелки — курсор (плавно, разгон при удержании); у края экрана — прокрутка страницы.
-- OK — тап в точке курсора (MotionEvent → GeckoView). Долгое OK (600 мс) — меню.
+- OK — клик мышью в точке курсора (MotionEvent SOURCE_MOUSE + BUTTON_PRIMARY → GeckoView.dispatchTouchEvent).
+  В 0.1.7 был тап пальцем (SOURCE_TOUCHSCREEN): наведение работало, нажатия на ТВ — нет. Долгое OK (600 мс) — меню.
 - «Назад» — назад по истории / выход из полноэкранного видео / двойное нажатие на корне — выход. Долгое «Назад» — меню.
 - MENU/SETTINGS — меню, SEARCH — адресная строка, CH+/CH−, PgUp/PgDn — прокрутка на экран.
 - Клавиши от экранной клавиатуры (FLAG_SOFT_KEYBOARD / VIRTUAL_KEYBOARD) не перехватываются.

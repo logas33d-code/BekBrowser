@@ -15,7 +15,7 @@ import org.mozilla.geckoview.ScreenLength;
 /**
  * Виртуальная мышь для пульта.
  * Стрелки двигают курсор (плавно, с разгоном при удержании), упёрся в край — страница прокручивается.
- * OK — касание в точке курсора.
+ * OK — клик мышью в точке курсора.
  */
 final class CursorController implements Choreographer.FrameCallback {
 
@@ -185,31 +185,35 @@ final class CursorController implements Choreographer.FrameCallback {
                 PanZoomController.SCROLL_BEHAVIOR_SMOOTH);
     }
 
-    /** Касание в точке курсора: DOWN сейчас, UP через 40 мс — Gecko видит это как обычный тап. */
+    /**
+     * Клик в точке курсора — как левой кнопкой мыши (DOWN с BUTTON_PRIMARY, через 30 мс UP).
+     * В 0.1.7 здесь было касание пальцем (SOURCE_TOUCHSCREEN): наведение работало, а нажатия на ТВ — нет.
+     * Мышь к тому же честнее для ПК-версий сайтов и не ждёт распознавания жестов.
+     */
     void click() {
         onUserActivity();
         final long downTime = SystemClock.uptimeMillis();
-        MotionEvent down = touch(downTime, downTime, MotionEvent.ACTION_DOWN);
+        MotionEvent down = mouse(downTime, downTime, MotionEvent.ACTION_DOWN, MotionEvent.BUTTON_PRIMARY, 1f);
         gecko.dispatchTouchEvent(down);
         down.recycle();
         handler.postDelayed(() -> {
-            MotionEvent up = touch(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP);
+            MotionEvent up = mouse(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 0, 0f);
             gecko.dispatchTouchEvent(up);
             up.recycle();
-        }, 40);
+        }, 30);
     }
 
-    private MotionEvent touch(long downTime, long eventTime, int action) {
+    private MotionEvent mouse(long downTime, long eventTime, int action, int buttonState, float pressure) {
         MotionEvent.PointerProperties[] props = {new MotionEvent.PointerProperties()};
         props[0].id = 0;
-        props[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+        props[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;
         MotionEvent.PointerCoords[] coords = {new MotionEvent.PointerCoords()};
         coords[0].x = x;
         coords[0].y = y;
-        coords[0].pressure = 1f;
+        coords[0].pressure = pressure;
         coords[0].size = 1f;
         return MotionEvent.obtain(downTime, eventTime, action, 1, props, coords,
-                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
+                0, buttonState, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0);
     }
 
     /** Наведение «мышью» — чтобы на сайтах раскрывались меню и подсвечивались кнопки. */
