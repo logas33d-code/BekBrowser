@@ -77,6 +77,7 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
 
         prefs = getSharedPreferences("bekbrowser", MODE_PRIVATE);
+        prefs.edit().remove(PREF_LAST_URL).apply(); // старое «последняя страница» больше не используется
         geckoView = findViewById(R.id.gecko_view);
         progress = findViewById(R.id.progress);
         loadStatus = findViewById(R.id.load_status);
@@ -92,7 +93,8 @@ public class MainActivity extends Activity {
 
         String start = urlFromIntent(getIntent());
         if (start == null) {
-            start = prefs.getString(PREF_LAST_URL, HOME_URL);
+            // Всегда начинаем с домашней страницы (в 0.1.12 и раньше открывалась последняя — Бек попросил убрать)
+            start = HOME_URL;
         }
         load(start);
 
@@ -345,10 +347,6 @@ public class MainActivity extends Activity {
             session.setActive(false);
         }
         cursor.releaseAll();
-        // Страницы браузера и расширений не запоминаем: адрес настроек uBO меняется при переустановке
-        if (currentUrl != null && !currentUrl.startsWith("about:") && !currentUrl.startsWith("moz-extension:")) {
-            prefs.edit().putString(PREF_LAST_URL, currentUrl).apply();
-        }
     }
 
     @Override
