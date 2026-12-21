@@ -33,8 +33,6 @@ public class MainActivity extends Activity {
     private static final String TAG = "BekBrowser";
 
     static final String HOME_URL = "resource://android/assets/home/index.html";
-    private static final String UBO_ID = "uBlock0@raymondhill.net";
-    private static final String UBO_URI = "resource://android/assets/extensions/ublock/";
 
     private static final long LONG_PRESS_MS = 600;
     private static final long EXIT_CONFIRM_MS = 2000;
@@ -42,7 +40,6 @@ public class MainActivity extends Activity {
 
     private static final String PREF_DESKTOP = "desktop_mode";
     private static final String PREF_LAST_URL = "last_url";
-    private static final String PREF_UBO_VERSION = "ubo_version";
 
     /** Один движок на весь процесс. */
     private static GeckoRuntime sRuntime;
@@ -103,44 +100,30 @@ public class MainActivity extends Activity {
         installAdBlocker();
     }
 
-    /** uBlock Origin лежит внутри APK (assets/extensions/ublock) и ставится как встроенное расширение. */
+    /** uBlock Origin: ставится из APK при первом запуске и обновляется вместе с браузером (см. AdBlocker). */
     private void installAdBlocker() {
-        sRuntime.getWebExtensionController()
-                .ensureBuiltIn(UBO_URI, UBO_ID)
-                .accept(
-                        ext -> {
-                            String version = ext != null && ext.metaData.version != null ? ext.metaData.version : "?";
-                            Log.i(TAG, "uBlock Origin готов: " + version);
-                            // Сообщаем один раз на каждую новую версию, чтобы не мешать при каждом запуске
-                            if (!version.equals(prefs.getString(PREF_UBO_VERSION, ""))) {
-                                prefs.edit().putString(PREF_UBO_VERSION, version).apply();
-                                runOnUiThread(() -> Toast.makeText(this,
-                                        "Блокировщик рекламы включён (uBlock Origin " + version + ")",
-                                        Toast.LENGTH_LONG).show());
-                            }
-                        },
-                        e -> {
-                            Log.e(TAG, "uBlock Origin не загрузился", e);
-                            prefs.edit().remove(PREF_UBO_VERSION).apply();
-                            runOnUiThread(() -> new AlertDialog.Builder(this)
-                                    .setTitle("Блокировщик рекламы не загрузился")
-                                    .setMessage(describe(e))
-                                    .setPositiveButton(android.R.string.ok, null)
-                                    .show());
-                        });
-    }
-
-    /** Текст ошибки вместе с причинами — чтобы по фото экрана было понятно, что сломалось. */
-    private static String describe(Throwable e) {
-        StringBuilder sb = new StringBuilder();
-        Throwable t = e;
-        for (int depth = 0; t != null && depth < 5; depth++, t = t.getCause()) {
-            if (depth > 0) {
-                sb.append("\n\nПричина: ");
+        AdBlocker.install(getApplicationContext(), sRuntime, new AdBlocker.Callback() {
+            @Override
+            public void onReady(String version, boolean freshInstall) {
+                if (freshInstall) {
+                    Toast.makeText(MainActivity.this,
+                            "Блокировщик рекламы включён (uBlock Origin " + version + ")",
+                            Toast.LENGTH_LONG).show();
+                }
             }
-            sb.append(t.getClass().getSimpleName()).append(": ").append(t.getMessage());
-        }
-        return sb.toString();
+
+            @Override
+            public void onError(String details) {
+                if (isFinishing()) {
+                    return;
+                }
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Блокировщик рекламы не загрузился")
+                        .setMessage(details)
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show();
+            }
+        });
     }
 
     private GeckoSession createSession() {

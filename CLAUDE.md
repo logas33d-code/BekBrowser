@@ -12,12 +12,14 @@
 - **Движок: GeckoView** (Firefox), а не системный WebView. Причины: (1) в GeckoView можно встроить настоящий
   uBlock Origin — самый надёжный блокировщик; (2) не зависим от системного WebView, который на китайском Vidda
   без Google Play, скорее всего, не обновляется.
-- **Блокировщик: uBlock Origin, встроенное расширение.** CI скачивает последнюю Firefox-сборку uBO
-  (gorhill/uBlock releases), распаковывает в `app/src/main/assets/extensions/ublock/`, приложение ставит её через
-  `WebExtensionController.ensureBuiltIn(...)`. В git uBO не хранится (.gitignore).
-  `scripts/prepare_ublock.py` вырезает из манифеста то, чего нет на Android (sidebar_action, commands, разрешение menus)
-  и META-INF: иначе GeckoView отвергает встроенное расширение с «Extension is invalid» (так было в сборке 0.1.3).
-  При ошибке загрузки приложение показывает диалог с текстом исключения — просить Бека сфотографировать.
+- **Блокировщик: uBlock Origin как обычное (не встроенное) расширение.** CI кладёт подписанный Mozilla
+  `uBlock0_<ver>.firefox.signed.xpi` (gorhill/uBlock releases) в `assets/extensions/ublock.xpi` и версию в
+  `assets/extensions/ublock.version`. `AdBlocker.java` при старте сверяет установленную версию с версией в APK и при
+  расхождении ставит XPI через `WebExtensionController.install(file://…, INSTALLATION_METHOD_FROM_FILE)`;
+  разрешения одобряет `PromptDelegate` только для id `uBlock0@raymondhill.net`. В git uBO не хранится.
+  История: в 0.1.3–0.1.5 пробовали `ensureBuiltIn` (resource://) — GeckoView 162 отвергал с «Extension is invalid»
+  даже после вычистки манифеста (commands, menus). Не возвращаться к built-in без логов, объясняющих причину.
+  При ошибке приложение показывает диалог с текстом исключения и последними строками logcat — просить фото.
 - **Язык: Java**, обычные View, без AndroidX/Compose — меньше зависимостей и проблем со сборкой.
   Если понадобится Compose for TV — переезжать на Kotlin (в AGP 9 Kotlin встроен, плагин не нужен).
 - **targetSdk 34** (не 36): на 36 включается predictive back и KEYCODE_BACK не приходит в dispatchKeyEvent.

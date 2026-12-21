@@ -50,12 +50,13 @@ jobs:
           ls -la "$RUNNER_TEMP/ubo"
           XPI=$(ls "$RUNNER_TEMP"/ubo/*firefox.signed.xpi 2>/dev/null | head -1 || true)
           if [ -z "$XPI" ]; then XPI=$(ls "$RUNNER_TEMP"/ubo/*.xpi | head -1); fi
-          DEST=app/src/main/assets/extensions/ublock
+          # Подписанный Mozilla XPI ставим как обычное расширение (как в Firefox для Android)
+          DEST=app/src/main/assets/extensions
           rm -rf "$DEST" && mkdir -p "$DEST"
-          unzip -q "$XPI" -d "$DEST"
-          test -f "$DEST/manifest.json"
-          python3 scripts/prepare_ublock.py "$DEST"
-          UV=$(python3 -c "import json;print(json.load(open('$DEST/manifest.json'))['version'])")
+          cp "$XPI" "$DEST/ublock.xpi"
+          UV=$(unzip -p "$DEST/ublock.xpi" manifest.json | python3 -c "import json,sys;print(json.load(sys.stdin)['version'])")
+          test -n "$UV"
+          printf '%s' "$UV" > "$DEST/ublock.version"
           echo "uBlock Origin $UV from $(basename "$XPI")"
           echo "version=$UV" >> "$GITHUB_OUTPUT"
 
