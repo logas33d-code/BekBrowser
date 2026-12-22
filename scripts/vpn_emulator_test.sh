@@ -20,7 +20,10 @@ shot() { # shot <имя> <on|off>: снимок экрана и проверка
   GOT=$(echo "$TXT" | tr -d ' ' | grep -ioE 'warp=(on|off|plus)' | head -1)
   if [ "$GOT" = "warp=$2" ]; then echo "PASS $1: $GOT"; else echo "FAIL $1: ждали warp=$2, на экране:"; echo "$TXT" | head -25; FAIL=1; fi; }
 open() { adb shell am start -n $PKG/.MainActivity -a android.intent.action.VIEW -d "$TRACE" >/dev/null; sleep 12; }
+# Окна «приложение не отвечает» самого эмулятора закрывают экран — прячем
+adb shell settings put global hide_error_dialogs 1; adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null; sleep 15
 adb install -r app/build/outputs/apk/release/*x86_64*.apk
+tap "Wait" >/dev/null 2>&1
 adb logcat -c; adb shell am start -n $PKG/.MainActivity; sleep 25
 open; shot 1_off off; PID1=$(adb shell pidof $PKG)
 tap "Меню" && tap "VPN" ; tap "Включить"; sleep 25; shot 2_on on; PID2=$(adb shell pidof $PKG)
