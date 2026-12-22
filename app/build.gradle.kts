@@ -78,4 +78,6 @@ android {
 
 dependencies {
     implementation("org.mozilla.geckoview:geckoview:$geckoviewVersion")
+    // QR-код для «Ввода с телефона» (только генерация, ~500 КБ)
+    implementation("com.google.zxing:core:3.5.3")
 }

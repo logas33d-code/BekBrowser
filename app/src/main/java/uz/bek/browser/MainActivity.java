@@ -15,7 +15,12 @@ import android.view.KeyEvent;
 import android.view.PointerIcon;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.ContextThemeWrapper;
+import android.view.Gravity;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -30,6 +35,7 @@ import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
 import org.mozilla.geckoview.WebRequestError;
 
+import java.io.IOException;
 import java.util.ArrayList;
 
 public class MainActivity extends Activity {
@@ -59,6 +65,8 @@ public class MainActivity extends Activity {
     private TextView loadStatus;
     private Updater updater;
     private PointerIcon handIcon;
+    private PhoneInput phoneInput;
+    private AlertDialog phoneDialog;
     private boolean loading;
     private int loadPercent;
     private String loadingHost = "";
@@ -93,6 +101,7 @@ public class MainActivity extends Activity {
         geckoView.requestFocus();
         cursor = new CursorController(geckoView, cursorView, session);
         updater = new Updater(this, findViewById(R.id.update_status));
+        phoneInput = new PhoneInput(this, this::onPhoneText);
 
         String start = urlFromIntent(getIntent());
         if (start == null) {
@@ -392,11 +401,17 @@ public class MainActivity extends Activity {
         if (session != null) {
             session.setActive(false);
         }
+        // Сервер «Ввода с телефона» работает, только пока браузер на экране
+        phoneInput.stop();
+        if (phoneDialog != null) {
+            phoneDialog.dismiss();
+        }
         cursor.releaseAll();
     }
 
     @Override
     protected void onDestroy() {
+        phoneInput.stop();
         if (isFinishing() && session != null) {
             geckoView.releaseSession();
             session.close();
@@ -536,6 +551,8 @@ public class MainActivity extends Activity {
 
         items.add("Адрес или поиск");
         actions.add(this::showAddressDialog);
+        items.add("Ввод с телефона (QR-код)");
+        actions.add(this::showPhoneInput);
         items.add("Голосовой поиск");
         actions.add(this::startVoiceSearch);
         items.add("Домой");
@@ -600,6 +617,7 @@ public class MainActivity extends Activity {
                 .setTitle("Адрес или поиск")
                 .setView(input)
                 .setPositiveButton("Открыть", (d, w) -> load(UrlUtils.toUrl(input.getText().toString())))
+                .setNeutralButton("С телефона", (d, w) -> showPhoneInput())
                 .setNegativeButton("Отмена", null)
                 .create();
 
@@ -620,6 +638,113 @@ public class MainActivity extends Activity {
         }
         dialog.setOnShowListener(d -> input.requestFocus());
         dialog.show();
+    }
+
+    // ---------------------------------------------------------------- ввод с телефона
+
+    /** QR-код со ссылкой на страницу ввода; телефон должен быть в той же сети. */
+    private void showPhoneInput() {
+        cursor.releaseAll();
+        String url;
+        try {
+            url = phoneInput.start();
+        } catch (IOException e) {
+            Toast.makeText(this, "Не удалось запустить ввод с телефона: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (url == null) {
+            Toast.makeText(this, "Приставка не подключена к сети (Wi-Fi или кабель)", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        ContextThemeWrapper ctx = new ContextThemeWrapper(this, R.style.BekDialog);
+        float dp = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding((int) (24 * dp), (int) (8 * dp), (int) (24 * dp), 0);
+
+        ImageView qr = new ImageView(ctx);
+        try {
+            qr.setImageBitmap(PhoneInput.qrBitmap(url, (int) (210 * dp)));
+        } catch (Exception e) {
+            Toast.makeText(this, "Не удалось нарисовать QR-код", Toast.LENGTH_LONG).show();
+            return;
+        }
+        qr.setBackgroundResource(R.drawable.qr_frame);
+        int framePad = (int) (8 * dp);
+        qr.setPadding(framePad, framePad, framePad, framePad);
+        box.addView(qr, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        TextView how = new TextView(ctx);
+        how.setText("Наведите камеру телефона на код — откроется страница, где можно напечатать адрес, "
+                + "запрос или текст для поля на сайте.");
+        how.setTextSize(16);
+        how.setGravity(Gravity.CENTER);
+        how.setPadding(0, (int) (16 * dp), 0, (int) (6 * dp));
+        box.addView(how);
+
+        TextView note = new TextView(ctx);
+        note.setText("Телефон должен быть в той же Wi-Fi сети, что и приставка.\n" + url);
+        note.setTextSize(13);
+        note.setAlpha(0.7f);
+        note.setGravity(Gravity.CENTER);
+        box.addView(note);
+
+        phoneDialog = new AlertDialog.Builder(this, R.style.BekDialog)
+                .setTitle("Ввод с телефона")
+                .setView(box)
+                .setPositiveButton("Закрыть", null)
+                .create();
+        phoneDialog.setOnDismissListener(d -> phoneDialog = null);
+        phoneDialog.show();
+    }
+
+    /**
+     * Текст пришёл с телефона (UI-поток). mode: go — открыть адрес/поиск; type / typeEnter — вписать в поле,
+     * выбранное на странице (и нажать Enter). Возвращает ответ для телефона, ошибка начинается с «!».
+     */
+    private String onPhoneText(String text, String mode) {
+        cursor.onUserActivity();
+        if (phoneDialog != null) {
+            phoneDialog.dismiss();
+        }
+        String preview = text.length() > 40 ? text.substring(0, 40) + "…" : text;
+
+        if (!mode.startsWith("type")) {
+            String url = UrlUtils.toUrl(text);
+            if (url == null) {
+                return "!Пустой текст";
+            }
+            load(url);
+            Toast.makeText(this, "С телефона: " + preview, Toast.LENGTH_SHORT).show();
+            return "Открываю на ТВ";
+        }
+
+        // Вписываем в поле, где сейчас стоит фокус на странице (как это делает экранная клавиатура)
+        final InputConnection ic = geckoView.onCreateInputConnection(new EditorInfo());
+        if (ic == null) {
+            return "!На ТВ не выбрано поле ввода. Нажмите курсором в поле на странице и отправьте снова "
+                    + "— или нажмите «Открыть / найти».";
+        }
+        final boolean enter = "typeEnter".equals(mode);
+        Runnable typeIt = () -> {
+            ic.commitText(text, 1);
+            if (enter) {
+                ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER));
+                ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER));
+            }
+        };
+        // Gecko принимает ввод в своём потоке ввода — тот же Handler, что использует экранная клавиатура
+        android.os.Handler h = geckoView.getHandler();
+        if (h != null) {
+            h.post(typeIt);
+        } else {
+            typeIt.run();
+        }
+        Toast.makeText(this, "С телефона вставлено: " + preview, Toast.LENGTH_SHORT).show();
+        return enter ? "Вставлено в поле и отправлено" : "Вставлено в поле на ТВ";
     }
 
     @SuppressWarnings("deprecation")

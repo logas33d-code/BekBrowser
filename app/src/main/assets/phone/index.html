@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#160b22">
+<title>BekBrowser — ввод с телефона</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100vh; padding: 22px 18px calc(22px + env(safe-area-inset-bottom));
+    font-family: system-ui, -apple-system, "Roboto", sans-serif;
+    background: radial-gradient(ellipse at top, #2a1240 0%, #0d0716 70%) fixed;
+    color: #f4eef6;
+  }
+  h1 { font-size: 22px; margin: 4px 0 4px; }
+  .sub { color: #c9b5d6; font-size: 14px; margin: 0 0 18px; line-height: 1.45; }
+  textarea {
+    width: 100%; min-height: 120px; resize: vertical; font: inherit; font-size: 18px;
+    padding: 14px 16px; border-radius: 16px; border: 2px solid #3d2452; background: #160b22; color: #fff;
+    outline: none; transition: border-color .15s, box-shadow .15s;
+  }
+  textarea:focus { border-color: #ff3ea5; box-shadow: 0 0 0 4px rgba(255,62,165,.18); }
+  .row { display: flex; gap: 10px; margin-top: 14px; }
+  button {
+    flex: 1; font: inherit; font-size: 17px; font-weight: 600; padding: 15px 10px; border-radius: 14px;
+    border: 2px solid #3d2452; background: #1f1030; color: #f4eef6; cursor: pointer;
+    transition: transform .12s, background .15s;
+  }
+  button:active { transform: scale(.97); }
+  button.primary { background: #ff3ea5; border-color: #ff3ea5; color: #160b22; }
+  button:disabled { opacity: .5; }
+  label { display: flex; align-items: center; gap: 10px; margin-top: 14px; color: #c9b5d6; font-size: 15px; }
+  input[type=checkbox] { width: 22px; height: 22px; accent-color: #ff3ea5; }
+  #status { margin-top: 16px; min-height: 22px; font-size: 15px; color: #c9b5d6; transition: color .2s; }
+  #status.ok { color: #7dffb3; } #status.err { color: #ff8fa3; }
+  .hint { margin-top: 26px; font-size: 13px; color: #8a7398; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <h1>Ввод на ТВ</h1>
+  <p class="sub">Напишите или вставьте текст — он появится в BekBrowser на телевизоре.</p>
+
+  <textarea id="text" placeholder="Адрес сайта, запрос или текст для поля на странице" autofocus></textarea>
+
+  <div class="row">
+    <button class="primary" id="go">Открыть / найти</button>
+    <button id="type">В поле на ТВ</button>
+  </div>
+  <label><input type="checkbox" id="enter" checked> После вставки в поле нажать Enter</label>
+
+  <div id="status"></div>
+
+  <p class="hint">
+    «Открыть / найти» — откроет адрес или поищет в Google.<br>
+    «В поле на ТВ» — впишет текст в поле на сайте (логин, поиск на YouTube и т.п.).
+    Сначала выберите это поле курсором на телевизоре.<br>
+    Страницу можно не закрывать и отправлять сколько угодно раз, пока браузер открыт на ТВ.
+  </p>
+
+<script>
+  const TOKEN = "__TOKEN__";
+  const text = document.getElementById("text");
+  const status = document.getElementById("status");
+  const buttons = [document.getElementById("go"), document.getElementById("type")];
+
+  function setStatus(msg, cls) { status.textContent = msg; status.className = cls || ""; }
+
+  async function send(mode) {
+    const value = text.value;
+    if (!value.trim()) { setStatus("Сначала введите текст", "err"); text.focus(); return; }
+    buttons.forEach(b => b.disabled = true);
+    setStatus("Отправляю…");
+    try {
+      const body = new URLSearchParams({ text: value, mode: mode });
+      const r = await fetch("/send?k=" + encodeURIComponent(TOKEN), { method: "POST", body });
+      if (r.status === 403) { setStatus(await r.text(), "err"); return; }
+      const data = await r.json();
+      setStatus(data.msg, data.ok ? "ok" : "err");
+      if (data.ok) text.value = "";
+    } catch (e) {
+      setStatus("Нет связи с ТВ. Браузер открыт? Телефон в той же Wi-Fi сети?", "err");
+    } finally {
+      buttons.forEach(b => b.disabled = false);
+      text.focus();
+    }
+  }
+
+  document.getElementById("go").onclick = () => send("go");
+  document.getElementById("type").onclick = () => send(document.getElementById("enter").checked ? "typeEnter" : "type");
+</script>
+</body>
+</html>
