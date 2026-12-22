@@ -69,11 +69,17 @@ jobs:
           echo "sing-box $TAG"
           SB="$RUNNER_TEMP/sb"
           mkdir -p "$SB"
-          for pair in "armeabi-v7a:android-armv7" "arm64-v8a:android-arm64" "host:linux-amd64"; do
-            abi="${pair%%:*}"; plat="${pair##*:}"
-            gh release download "$TAG" --repo SagerNet/sing-box --pattern "sing-box-$V-$plat.tar.gz" --dir "$SB" --clobber
-            mkdir -p "$SB/$plat" && tar xzf "$SB/sing-box-$V-$plat.tar.gz" -C "$SB/$plat"
-            BIN=$(find "$SB/$plat" -type f -name sing-box | head -1)
+          ASSETS=$(gh release view "$TAG" --repo SagerNet/sing-box --json assets -q '.assets[].name')
+          echo "Android/Linux assets:"; echo "$ASSETS" | grep -E 'android|linux-amd64' || true
+          pick() { echo "$ASSETS" | grep -E "$1" | head -1; }
+          for pair in "armeabi-v7a:android-arm(v7a?)?\.tar\.gz$" "arm64-v8a:android-arm64\.tar\.gz$" "host:linux-amd64\.tar\.gz$"; do
+            abi="${pair%%:*}"; re="${pair#*:}"
+            NAME=$(pick "$re")
+            if [ -z "$NAME" ]; then echo "::error::no sing-box asset for $abi ($re)"; exit 1; fi
+            echo "$abi <- $NAME"
+            gh release download "$TAG" --repo SagerNet/sing-box --pattern "$NAME" --dir "$SB" --clobber
+            mkdir -p "$SB/$abi" && tar xzf "$SB/$NAME" -C "$SB/$abi"
+            BIN=$(find "$SB/$abi" -type f -name sing-box | head -1)
             test -n "$BIN"
             if [ "$abi" != "host" ]; then
               mkdir -p "app/src/main/jniLibs/$abi"
