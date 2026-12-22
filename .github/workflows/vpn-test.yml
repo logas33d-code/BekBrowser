@@ -1,0 +1,30 @@
+name: VPN test
+on:
+  push:
+    branches: [vpn-fix]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -e
+          gh release download --repo SagerNet/sing-box --pattern '*linux-amd64.tar.gz' --dir /tmp/sb
+          for f in /tmp/sb/*.tar.gz; do tar xzf "$f" -C /tmp/sb; done
+          BIN=$(find /tmp/sb -type f -name sing-box | head -1); $BIN version
+          python3 scripts/warp_probe.py $BIN
+      - run: |
+          gh release view --repo Diniboy1123/usque --json tagName,assets -q '.tagName, .assets[].name' || true
+          gh release view --repo SagerNet/sing-box --json assets -q '.assets[].name' | grep -i android
+      - name: GeckoPreferenceController signatures
+        run: |
+          M=https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview
+          V=$(curl -fsSL $M/maven-metadata.xml | grep -oP '(?<=<release>)[^<]+')
+          curl -fsSL $M/$V/geckoview-$V.aar -o /tmp/g.aar; cd /tmp; unzip -oq g.aar classes.jar
+          javap -cp classes.jar org.mozilla.geckoview.GeckoPreferenceController
+          javap -cp classes.jar -constants org.mozilla.geckoview.WebRequestError | grep -iE 'proxy|refused'
