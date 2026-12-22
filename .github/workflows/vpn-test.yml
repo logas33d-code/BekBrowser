@@ -1,30 +1,126 @@
-name: VPN test
+name: VPN test (emulator)
+
+# Полная проверка VPN на эмуляторе Android. Релиз не создаёт. Запуск: пуш в ветку vpn-* или вручную.
 on:
   push:
-    branches: [vpn-fix]
+    branches: ['vpn-*']
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
-  probe:
+  emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          set -e
-          gh release download --repo SagerNet/sing-box --pattern '*linux-amd64.tar.gz' --dir /tmp/sb
-          for f in /tmp/sb/*.tar.gz; do tar xzf "$f" -C /tmp/sb; done
-          BIN=$(find /tmp/sb -type f -name sing-box | head -1); $BIN version
-          python3 scripts/warp_probe.py $BIN
-      - run: |
-          gh release view --repo Diniboy1123/usque --json tagName,assets -q '.tagName, .assets[].name' || true
-          gh release view --repo SagerNet/sing-box --json assets -q '.assets[].name' | grep -i android
-      - name: GeckoPreferenceController signatures
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+
+      - name: Resolve latest stable GeckoView
+        id: gecko
         run: |
-          M=https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview
-          V=$(curl -fsSL $M/maven-metadata.xml | grep -oP '(?<=<release>)[^<]+')
-          curl -fsSL $M/$V/geckoview-$V.aar -o /tmp/g.aar; cd /tmp; unzip -oq g.aar classes.jar
-          javap -cp classes.jar org.mozilla.geckoview.GeckoPreferenceController
-          javap -cp classes.jar -constants org.mozilla.geckoview.WebRequestError | grep -iE 'proxy|refused'
+          set -euo pipefail
+          META=$(curl -fsSL https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml)
+          V=$(echo "$META" | grep -oP '(?<=<release>)[^<]+' | head -1)
+          if [ -z "$V" ]; then V=$(echo "$META" | grep -oP '(?<=<latest>)[^<]+' | head -1); fi
+          test -n "$V"
+          echo "GeckoView $V"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch uBlock Origin (Firefox build)
+        id: ubo
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ubo"
+          gh release download --repo gorhill/uBlock --pattern '*firefox*.xpi' --dir "$RUNNER_TEMP/ubo"
+          ls -la "$RUNNER_TEMP/ubo"
+          XPI=$(ls "$RUNNER_TEMP"/ubo/*firefox.signed.xpi 2>/dev/null | head -1 || true)
+          if [ -z "$XPI" ]; then XPI=$(ls "$RUNNER_TEMP"/ubo/*.xpi | head -1); fi
+          # Подписанный Mozilla XPI ставим как обычное расширение (как в Firefox для Android)
+          DEST=app/src/main/assets/extensions
+          rm -rf "$DEST" && mkdir -p "$DEST"
+          cp "$XPI" "$DEST/ublock.xpi"
+          UV=$(unzip -p "$DEST/ublock.xpi" manifest.json | python3 -c "import json,sys;print(json.load(sys.stdin)['version'])")
+          test -n "$UV"
+          printf '%s' "$UV" > "$DEST/ublock.version"
+          echo "uBlock Origin $UV from $(basename "$XPI")"
+          echo "version=$UV" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch sing-box (VPN core) and validate config template
+        id: singbox
+        run: |
+          set -euo pipefail
+          TAG=$(gh release view --repo SagerNet/sing-box --json tagName -q .tagName)
+          V="${TAG#v}"
+          echo "sing-box $TAG"
+          SB="$RUNNER_TEMP/sb"
+          mkdir -p "$SB"
+          ASSETS=$(gh release view "$TAG" --repo SagerNet/sing-box --json assets -q '.assets[].name')
+          echo "Android/Linux assets:"; echo "$ASSETS" | grep -E 'android|linux-amd64' || true
+          pick() { echo "$ASSETS" | grep -E "$1" | head -1; }
+          for pair in "armeabi-v7a:android-arm(v7a?)?\.tar\.gz$" "arm64-v8a:android-arm64\.tar\.gz$" "x86_64:android-amd64\.tar\.gz$" "host:linux-amd64\.tar\.gz$"; do
+            abi="${pair%%:*}"; re="${pair#*:}"
+            NAME=$(pick "$re")
+            if [ -z "$NAME" ]; then echo "::error::no sing-box asset for $abi ($re)"; exit 1; fi
+            echo "$abi <- $NAME"
+            gh release download "$TAG" --repo SagerNet/sing-box --pattern "$NAME" --dir "$SB" --clobber
+            mkdir -p "$SB/$abi" && tar xzf "$SB/$NAME" -C "$SB/$abi"
+            BIN=$(find "$SB/$abi" -type f -name sing-box | head -1)
+            test -n "$BIN"
+            if [ "$abi" != "host" ]; then
+              mkdir -p "app/src/main/jniLibs/$abi"
+              cp "$BIN" "app/src/main/jniLibs/$abi/libsingbox.so"
+            else
+              cp "$BIN" "$SB/sing-box-host" && chmod +x "$SB/sing-box-host"
+            fi
+          done
+          ls -la app/src/main/jniLibs/*/
+          # Проверяем шаблон конфига тем же ядром с тестовыми значениями
+          KP=$("$SB/sing-box-host" generate wg-keypair)
+          PRIV=$(echo "$KP" | awk '/PrivateKey/ {print $2}')
+          sed -e "s|__SOCKS_PORT__|10808|" -e "s|__ADDR_V4__|172.16.0.2|" -e "s|__ADDR_V6__|2606:4700:110:8a36::2|" \
+              -e "s|__PRIVATE_KEY__|$PRIV|" -e "s|__PEER_IP__|162.159.192.1|" -e "s|__PEER_PORT__|2408|" \
+              -e "s|__PEER_PUBLIC_KEY__|bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=|" -e "s|__RESERVED__|[1, 2, 3]|" \
+              app/src/main/assets/vpn/warp-template.json > "$SB/test.json"
+          "$SB/sing-box-host" check -c "$SB/test.json"
+          echo "config template OK"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Build for emulator
+        run: >
+          gradle --no-daemon --stacktrace :app:assembleRelease
+          -PgeckoviewVersion=${{ steps.gecko.outputs.version }}
+          -PversionCode=9999 -PtestAbi=x86_64
+
+      - name: Prepare host
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          # Первый адрес в списке специально недоступен: браузер должен сам перейти к следующему
+          sudo iptables -A OUTPUT -p udp --dport 2408 -j DROP
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 4096
+          script: bash scripts/vpn_emulator_test.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
