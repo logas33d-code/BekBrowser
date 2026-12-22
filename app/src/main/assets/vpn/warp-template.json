@@ -1,0 +1,66 @@
+{
+  "log": {
+    "level": "warn",
+    "timestamp": false
+  },
+  "dns": {
+    "servers": [
+      {
+        "type": "https",
+        "tag": "cf-doh",
+        "server": "1.1.1.1",
+        "detour": "warp"
+      }
+    ],
+    "final": "cf-doh",
+    "strategy": "prefer_ipv4"
+  },
+  "inbounds": [
+    {
+      "type": "socks",
+      "tag": "socks-in",
+      "listen": "127.0.0.1",
+      "listen_port": __SOCKS_PORT__
+    }
+  ],
+  "endpoints": [
+    {
+      "type": "wireguard",
+      "tag": "warp",
+      "system": false,
+      "mtu": 1280,
+      "address": ["__ADDR_V4__/32", "__ADDR_V6__/128"],
+      "private_key": "__PRIVATE_KEY__",
+      "peers": [
+        {
+          "address": "__PEER_IP__",
+          "port": __PEER_PORT__,
+          "public_key": "__PEER_PUBLIC_KEY__",
+          "allowed_ips": ["0.0.0.0/0", "::/0"],
+          "persistent_keepalive_interval": 25,
+          "reserved": __RESERVED__
+        }
+      ]
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "direct",
+      "tag": "direct"
+    }
+  ],
+  "route": {
+    "rules": [
+      {
+        "ip_is_private": true,
+        "outbound": "direct"
+      },
+      {
+        "domain_suffix": [".uz"],
+        "outbound": "direct"
+      }
+    ],
+    "final": "warp",
+    "default_domain_resolver": "cf-doh"
+  }
+}

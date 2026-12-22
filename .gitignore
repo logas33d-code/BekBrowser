@@ -8,3 +8,5 @@ local.properties
 *.keystore
 # uBlock Origin скачивается при сборке (см. .github/workflows/build.yml)
 app/src/main/assets/extensions/
+# sing-box (VPN) скачивается при сборке
+app/src/main/jniLibs/

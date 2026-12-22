@@ -14,6 +14,9 @@ import java.nio.charset.StandardCharsets;
  */
 final class ErrorPage {
 
+    /** Включён ли VPN в этом запуске — тогда подсказываем, что виноват может быть он. */
+    static volatile boolean vpnActive;
+
     private ErrorPage() {
     }
 
@@ -38,6 +41,8 @@ final class ErrorPage {
                 + "</style></head><body>"
                 + "<h1>Не удалось открыть " + TextUtils.htmlEncode(host != null ? host : "страницу") + "</h1>"
                 + "<p>" + TextUtils.htmlEncode(reason) + "</p>"
+                + (vpnActive ? "<p>Сейчас включён VPN (Cloudflare WARP). Если не открывается ничего — выключите его: "
+                        + "долгое OK → «VPN».</p>" : "")
                 + "<p class=\"u\">" + safeUri + "<br>" + TextUtils.htmlEncode(code) + "</p>"
                 + "<div><a class=\"p\" href=\"" + safeUri + "\">Попробовать снова</a></div>"
                 + "<p class=\"u\">Домой — долгое OK → «Домой»</p>"

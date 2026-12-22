@@ -31,8 +31,11 @@ final class GeckoTuning {
         return mi.totalMem > 0 && mi.totalMem < LOW_RAM_BYTES;
     }
 
-    /** Пишет конфиг и возвращает путь к нему (или "" — тогда GeckoView ничего не читает). */
-    static String writeConfig(Context context) {
+    /**
+     * Пишет конфиг и возвращает путь к нему (или "" — тогда GeckoView ничего не читает).
+     * @param socksPort порт локального SOCKS5 от VPN (sing-box) или 0 — без прокси
+     */
+    static String writeConfig(Context context, int socksPort) {
         boolean lowRam = isLowRam(context);
         StringBuilder y = new StringBuilder("prefs:\n");
 
@@ -48,6 +51,19 @@ final class GeckoTuning {
 
         // Больше параллельных соединений к одному сайту — быстрее грузятся страницы с кучей картинок
         y.append("  network.http.max-persistent-connections-per-server: 8\n");
+
+        if (socksPort > 0) {
+            // VPN: весь трафик браузера через локальный SOCKS5 ядра sing-box, имена сайтов резолвит VPN
+            y.append("  network.proxy.type: 1\n");
+            y.append("  network.proxy.socks: \"127.0.0.1\"\n");
+            y.append("  network.proxy.socks_port: ").append(socksPort).append('\n');
+            y.append("  network.proxy.socks_version: 5\n");
+            y.append("  network.proxy.socks_remote_dns: true\n");
+            y.append("  network.proxy.no_proxies_on: \"localhost, 127.0.0.1\"\n");
+            y.append("  network.proxy.failover_direct: false\n");
+        } else {
+            y.append("  network.proxy.type: 0\n");
+        }
 
         File f = new File(context.getFilesDir(), "geckoview-config.yaml");
         try (OutputStream out = new FileOutputStream(f, false)) {

@@ -40,6 +40,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // libsingbox.so — это исполняемый файл ядра VPN (sing-box), не библиотека: не трогать стрипом
+            keepDebugSymbols += "**/libsingbox.so"
         }
     }
 

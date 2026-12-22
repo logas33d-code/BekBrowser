@@ -46,6 +46,19 @@
   в потоке `geckoView.getHandler()` (поток ввода Gecko). Ответ телефону: строка, ошибка начинается с «!».
 - Сервер гасится в onStop/onDestroy; токен случайный на каждый запуск процесса; тело ≤ 64 КБ.
 
+## VPN — Cloudflare WARP только для браузера (0.1.16, VpnManager.java)
+- Ядро sing-box: CI берёт последний стабильный релиз SagerNet/sing-box (android-armv7 / android-arm64) и кладёт
+  бинарник как `jniLibs/<abi>/libsingbox.so` (в git не хранится). Запуск из nativeLibraryDir (useLegacyPackaging=true,
+  keepDebugSymbols, чтобы не стрипали). CI проверяет шаблон конфига linux-сборкой той же версии: `sing-box check`.
+- Конфиг: `assets/vpn/warp-template.json` (SOCKS5 127.0.0.1:<случайный порт> → WireGuard endpoint "warp",
+  DNS — DoH 1.1.1.1 через warp; .uz и приватные IP — direct). Схема для sing-box ≥ 1.12 (endpoints, новый DNS).
+- Аккаунт WARP: `sing-box generate wg-keypair` → POST https://api.cloudflareclient.com/v0a2483/reg
+  (CF-Client-Version a-6.81-2410012252.0, UA okhttp/3.12.1) → prefs `warp_account` (ключ, адреса, reserved из client_id).
+- Gecko получает прокси через prefs в geckoview-config.yaml (GeckoTuning.writeConfig(ctx, socksPort)) только при старте
+  движка, поэтому вкл/выкл VPN = перезапуск процесса (restartApp). Если ядро не стартовало — VPN выключается и показывается
+  диалог с логом sing-box. В onStart ядро поднимается заново, если система его выгрузила. Значок «VPN» справа вверху.
+- «Выход» (меню и двойное «Назад») теперь убивает процесс вместе с ядром VPN.
+
 ## Оформление (с 0.1.12)
 - Логотип общий с BekScan (`art/logo.png`, пиксельный, розовый #FF3EA5 на тёмно-фиолетовом #0d0716/#2a1240).
   Иконки, баннер ТВ и `assets/home/logo.png` генерирует `python3 scripts/make_brand.py`.

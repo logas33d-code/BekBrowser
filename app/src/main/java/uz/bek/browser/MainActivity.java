@@ -56,6 +56,10 @@ public class MainActivity extends Activity {
 
     /** Один движок на весь процесс. */
     private static GeckoRuntime sRuntime;
+    /** VPN (Cloudflare WARP через sing-box) — тоже один на процесс; включён ли он у движка в этом запуске. */
+    private static VpnManager sVpn;
+    private static boolean sVpnActive;
+    private static String sVpnError;
 
     private SharedPreferences prefs;
     private GeckoView geckoView;
@@ -110,6 +114,18 @@ public class MainActivity extends Activity {
         }
         load(start);
 
+        View badge = findViewById(R.id.vpn_badge);
+        badge.setVisibility(sVpnActive ? View.VISIBLE : View.GONE);
+        if (sVpnError != null) {
+            final String err = sVpnError;
+            sVpnError = null;
+            geckoView.postDelayed(() -> new AlertDialog.Builder(this, R.style.BekDialog)
+                    .setTitle("VPN не запустился и выключен")
+                    .setMessage(err)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show(), 600);
+        }
+
         // Тихая проверка обновлений через несколько секунд после запуска
         geckoView.postDelayed(() -> updater.check(false), 8000);
     }
@@ -123,15 +139,31 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- движок
 
     private void ensureRuntime() {
+        if (sVpn == null) {
+            sVpn = new VpnManager(this);
+        }
         if (sRuntime != null) {
             return;
         }
+        // VPN поднимаем до движка: Gecko получает прокси один раз при старте
+        int socksPort = 0;
+        if (sVpn.isEnabled()) {
+            try {
+                socksPort = sVpn.start();
+                sVpnActive = true;
+            } catch (IOException e) {
+                Log.e(TAG, "VPN start failed", e);
+                sVpn.setEnabled(false); // иначе браузер останется без интернета
+                sVpnError = e.getMessage();
+            }
+        }
+        ErrorPage.vpnActive = sVpnActive;
         GeckoRuntimeSettings settings = new GeckoRuntimeSettings.Builder()
                 .aboutConfigEnabled(true)
                 // Русский язык для сайтов и для uBO (он по языку сам включает RU AdList)
                 .locales(new String[]{"ru-RU", "en-US"})
                 // Настройки движка под ТВ-приставку (кэш, анимации, память) — см. GeckoTuning
-                .configFilePath(GeckoTuning.writeConfig(getApplicationContext()))
+                .configFilePath(GeckoTuning.writeConfig(getApplicationContext(), socksPort))
                 // Отладка выключена: вывод консоли сайтов в лог и отладочный порт тратят ресурсы
                 .remoteDebuggingEnabled(false)
                 .consoleOutput(false)
@@ -392,6 +424,17 @@ public class MainActivity extends Activity {
         if (session != null) {
             session.setActive(true);
         }
+        // Ядро VPN — отдельный процесс, система могла его выгрузить, пока браузер был свёрнут:
+        // поднимаем снова на том же порту, который уже знает Gecko
+        if (sVpnActive && sVpn != null) {
+            new Thread(() -> {
+                try {
+                    sVpn.start();
+                } catch (IOException e) {
+                    Log.e(TAG, "VPN restart failed", e);
+                }
+            }, "vpn-ensure").start();
+        }
     }
 
     @Override
@@ -533,7 +576,7 @@ public class MainActivity extends Activity {
         } else {
             long now = System.currentTimeMillis();
             if (now - lastBackAtRoot < EXIT_CONFIRM_MS) {
-                finish();
+                exitApp();
             } else {
                 lastBackAtRoot = now;
                 Toast.makeText(this, "Нажмите «Назад» ещё раз для выхода", Toast.LENGTH_SHORT).show();
@@ -566,17 +609,100 @@ public class MainActivity extends Activity {
         items.add(desktop ? "Версия сайтов: ПК (переключить на мобильную)"
                 : "Версия сайтов: мобильная (переключить на ПК)");
         actions.add(() -> setDesktopMode(!desktop));
+        items.add(sVpnActive ? "VPN (Cloudflare WARP): включён — выключить"
+                : "VPN (Cloudflare WARP): выключен — включить");
+        actions.add(this::toggleVpn);
         items.add("Настройки блокировщика рекламы");
         actions.add(this::openAdBlockerSettings);
         items.add("Проверить обновления");
         actions.add(() -> updater.check(true));
         items.add("Выход");
-        actions.add(this::finish);
+        actions.add(this::exitApp);
 
         new AlertDialog.Builder(this, R.style.BekDialog)
                 .setTitle("BekBrowser " + Updater.currentVersionName(this))
                 .setItems(items.toArray(new String[0]), (d, which) -> actions.get(which).run())
                 .show();
+    }
+
+    // ---------------------------------------------------------------- VPN
+
+    private void toggleVpn() {
+        if (!sVpn.isAvailable()) {
+            Toast.makeText(this, "В этой сборке нет VPN-модуля", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (sVpnActive || sVpn.isEnabled()) {
+            new AlertDialog.Builder(this, R.style.BekDialog)
+                    .setTitle("Выключить VPN?")
+                    .setMessage("Браузер перезапустится и будет открывать сайты напрямую.")
+                    .setPositiveButton("Выключить", (d, w) -> {
+                        sVpn.setEnabled(false);
+                        restartApp();
+                    })
+                    .setNegativeButton("Отмена", null)
+                    .show();
+            return;
+        }
+        new AlertDialog.Builder(this, R.style.BekDialog)
+                .setTitle("Бесплатный VPN — Cloudflare WARP")
+                .setMessage("Через VPN пойдёт только трафик браузера: другие приложения на ТВ не затронет. "
+                        + "Узбекские сайты (.uz) и домашняя сеть — напрямую, чтобы не терять скорость.\n\n"
+                        + "WARP обходит блокировки провайдера, но страну для сайтов почти не меняет. "
+                        + "Подключение неофициальное — Cloudflare может его однажды отключить.\n\n"
+                        + "Браузер перезапустится.")
+                .setPositiveButton("Включить", (d, w) -> enableVpn())
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    private void enableVpn() {
+        if (sVpn.hasAccount()) {
+            sVpn.setEnabled(true);
+            restartApp();
+            return;
+        }
+        Toast.makeText(this, "Подключаюсь к Cloudflare WARP…", Toast.LENGTH_LONG).show();
+        new Thread(() -> {
+            try {
+                sVpn.register();
+                runOnUiThread(() -> {
+                    sVpn.setEnabled(true);
+                    restartApp();
+                });
+            } catch (Exception e) {
+                Log.e(TAG, "WARP registration failed", e);
+                runOnUiThread(() -> new AlertDialog.Builder(this, R.style.BekDialog)
+                        .setTitle("Не удалось подключить WARP")
+                        .setMessage(String.valueOf(e.getMessage()))
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show());
+            }
+        }, "warp-register").start();
+    }
+
+    /**
+     * Полный перезапуск процесса: прокси Gecko задаётся только при старте движка.
+     * Новое окно запрашиваем, пока мы на экране (так Android разрешает), потом завершаем процесс.
+     */
+    private void restartApp() {
+        Toast.makeText(this, "Перезапуск браузера…", Toast.LENGTH_SHORT).show();
+        if (sVpn != null) {
+            sVpn.stop();
+        }
+        Intent i = new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(i);
+        geckoView.postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 300);
+    }
+
+    /** «Выход»: закрыть браузер и остановить всё, включая ядро VPN. */
+    private void exitApp() {
+        if (sVpn != null) {
+            sVpn.stop();
+        }
+        finishAndRemoveTask();
+        geckoView.postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 400);
     }
 
     private void openAdBlockerSettings() {

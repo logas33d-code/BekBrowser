@@ -60,6 +60,40 @@ jobs:
           echo "uBlock Origin $UV from $(basename "$XPI")"
           echo "version=$UV" >> "$GITHUB_OUTPUT"
 
+      - name: Fetch sing-box (VPN core) and validate config template
+        id: singbox
+        run: |
+          set -euo pipefail
+          TAG=$(gh release view --repo SagerNet/sing-box --json tagName -q .tagName)
+          V="${TAG#v}"
+          echo "sing-box $TAG"
+          SB="$RUNNER_TEMP/sb"
+          mkdir -p "$SB"
+          for pair in "armeabi-v7a:android-armv7" "arm64-v8a:android-arm64" "host:linux-amd64"; do
+            abi="${pair%%:*}"; plat="${pair##*:}"
+            gh release download "$TAG" --repo SagerNet/sing-box --pattern "sing-box-$V-$plat.tar.gz" --dir "$SB" --clobber
+            mkdir -p "$SB/$plat" && tar xzf "$SB/sing-box-$V-$plat.tar.gz" -C "$SB/$plat"
+            BIN=$(find "$SB/$plat" -type f -name sing-box | head -1)
+            test -n "$BIN"
+            if [ "$abi" != "host" ]; then
+              mkdir -p "app/src/main/jniLibs/$abi"
+              cp "$BIN" "app/src/main/jniLibs/$abi/libsingbox.so"
+            else
+              cp "$BIN" "$SB/sing-box-host" && chmod +x "$SB/sing-box-host"
+            fi
+          done
+          ls -la app/src/main/jniLibs/*/
+          # Проверяем шаблон конфига тем же ядром с тестовыми значениями
+          KP=$("$SB/sing-box-host" generate wg-keypair)
+          PRIV=$(echo "$KP" | awk '/PrivateKey/ {print $2}')
+          sed -e "s|__SOCKS_PORT__|10808|" -e "s|__ADDR_V4__|172.16.0.2|" -e "s|__ADDR_V6__|2606:4700:110:8a36::2|" \
+              -e "s|__PRIVATE_KEY__|$PRIV|" -e "s|__PEER_IP__|162.159.192.1|" -e "s|__PEER_PORT__|2408|" \
+              -e "s|__PEER_PUBLIC_KEY__|bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=|" -e "s|__RESERVED__|[1, 2, 3]|" \
+              app/src/main/assets/vpn/warp-template.json > "$SB/test.json"
+          "$SB/sing-box-host" check -c "$SB/test.json"
+          echo "config template OK"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
       - name: Signing key
         env:
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
@@ -160,6 +194,7 @@ jobs:
 
           - GeckoView ${{ steps.gecko.outputs.version }}
           - uBlock Origin ${{ steps.ubo.outputs.version }}
+          - sing-box ${{ steps.singbox.outputs.version }} (VPN)
 
           Постоянные ссылки на последнюю версию:
           - 64-битная система: https://github.com/${{ github.repository }}/releases/latest/download/BekBrowser-arm64.apk
