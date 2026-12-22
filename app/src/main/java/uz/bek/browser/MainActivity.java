@@ -78,8 +78,13 @@ public class MainActivity extends Activity {
     private static GeckoRuntime sRuntime;
     /** VPN (Cloudflare WARP через sing-box) — тоже один на процесс; включён ли он у движка в этом запуске. */
     private static VpnManager sVpn;
+    /** VPN включён: движок ходит только через него. */
     private static boolean sVpnActive;
-    private static String sVpnError;
+    /** VPN включён, но туннель ещё не готов. */
+    private static boolean sVpnConnecting;
+    /** Страница, которая не открылась: после переключения VPN открываем её заново. */
+    private String failedUri;
+    private boolean vpnChecking;
 
     private SharedPreferences prefs;
     private GeckoView geckoView;
@@ -150,16 +155,9 @@ public class MainActivity extends Activity {
         }
         load(start);
 
-        View badge = findViewById(R.id.vpn_badge);
-        badge.setVisibility(sVpnActive ? View.VISIBLE : View.GONE);
-        if (sVpnError != null) {
-            final String err = sVpnError;
-            sVpnError = null;
-            geckoView.postDelayed(() -> new AlertDialog.Builder(this, R.style.BekDialog)
-                    .setTitle("VPN не запустился и выключен")
-                    .setMessage(err)
-                    .setPositiveButton(android.R.string.ok, null)
-                    .show(), 600);
+        updateVpnBadge(null);
+        if (sVpnActive && sVpnConnecting) {
+            connectVpn(false);
         }
 
         // Тихая проверка обновлений через несколько секунд после запуска
@@ -181,25 +179,15 @@ public class MainActivity extends Activity {
         if (sRuntime != null) {
             return;
         }
-        // VPN поднимаем до движка: Gecko получает прокси один раз при старте
-        int socksPort = 0;
-        if (sVpn.isEnabled()) {
-            try {
-                socksPort = sVpn.start();
-                sVpnActive = true;
-            } catch (IOException e) {
-                Log.e(TAG, "VPN start failed", e);
-                sVpn.setEnabled(false); // иначе браузер останется без интернета
-                sVpnError = e.getMessage();
-            }
-        }
-        ErrorPage.vpnActive = sVpnActive;
+        // Был включён в прошлый раз — подключаем в фоне (см. onCreate), не задерживая запуск
+        sVpnActive = sVpn.isEnabled() && sVpn.isAvailable();
+        sVpnConnecting = sVpnActive;
         GeckoRuntimeSettings settings = new GeckoRuntimeSettings.Builder()
                 .aboutConfigEnabled(true)
                 // Русский язык для сайтов и для uBO (он по языку сам включает RU AdList)
                 .locales(new String[]{"ru-RU", "en-US"})
                 // Настройки движка под ТВ-приставку (кэш, анимации, память) — см. GeckoTuning
-                .configFilePath(GeckoTuning.writeConfig(getApplicationContext(), socksPort))
+                .configFilePath(GeckoTuning.writeConfig(getApplicationContext(), sVpnActive))
                 // Отладка выключена: вывод консоли сайтов в лог и отладочный порт тратят ресурсы
                 .remoteDebuggingEnabled(false)
                 .consoleOutput(false)
@@ -275,6 +263,7 @@ public class MainActivity extends Activity {
             public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession session, LoadRequest request) {
                 // Показываем, куда идём, сразу — даже если сайт долго не отвечает
                 if (request.target == TARGET_WINDOW_CURRENT && !request.uri.startsWith("data:")) {
+                    failedUri = null;
                     setLoading(true, hostOf(request.uri), 0);
                 }
                 return GeckoResult.fromValue(AllowOrDeny.ALLOW);
@@ -285,6 +274,11 @@ public class MainActivity extends Activity {
                 Log.w(TAG, "Load error " + uri + " category=" + (error != null ? error.category : -1)
                         + " code=" + (error != null ? error.code : -1));
                 setLoading(false, null, 0);
+                failedUri = uri;
+                ErrorPage.vpnActive = sVpnActive;
+                ErrorPage.vpnConnecting = sVpnConnecting;
+                ErrorPage.phone = !tvMode;
+                checkVpn();
                 return GeckoResult.fromValue(ErrorPage.dataUri(uri, error));
             }
 
@@ -460,6 +454,7 @@ public class MainActivity extends Activity {
             return;
         }
         currentUrl = url;
+        failedUri = null;
         updateAddressBar();
         session.loadUri(url);
     }
@@ -496,17 +491,8 @@ public class MainActivity extends Activity {
         if (session != null) {
             session.setActive(true);
         }
-        // Ядро VPN — отдельный процесс, система могла его выгрузить, пока браузер был свёрнут:
-        // поднимаем снова на том же порту, который уже знает Gecko
-        if (sVpnActive && sVpn != null) {
-            new Thread(() -> {
-                try {
-                    sVpn.start();
-                } catch (IOException e) {
-                    Log.e(TAG, "VPN restart failed", e);
-                }
-            }, "vpn-ensure").start();
-        }
+        // Пока браузер был свёрнут, система могла выгрузить ядро VPN или смениться сеть
+        checkVpn();
     }
 
     @Override
@@ -1018,7 +1004,7 @@ public class MainActivity extends Activity {
         items.add(desktop ? "Версия сайтов: ПК (переключить на мобильную)"
                 : "Версия сайтов: мобильная (переключить на ПК)");
         actions.add(() -> setDesktopMode(!desktop));
-        items.add(sVpnActive ? "VPN (Cloudflare WARP): включён — выключить"
+        items.add(sVpnActive ? (sVpnConnecting ? "VPN: подключается — выключить" : "VPN (Cloudflare WARP): включён — выключить")
                 : "VPN (Cloudflare WARP): выключен — включить");
         actions.add(this::toggleVpn);
         items.add("Настройки блокировщика рекламы");
@@ -1036,21 +1022,21 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- VPN
 
+    /** Включает и выключает VPN на месте: движок меняет прокси на ходу, страница обновляется сама. */
     private void toggleVpn() {
         if (!sVpn.isAvailable()) {
             Toast.makeText(this, "В этой сборке нет VPN-модуля", Toast.LENGTH_LONG).show();
             return;
         }
-        if (sVpnActive || sVpn.isEnabled()) {
-            new AlertDialog.Builder(this, R.style.BekDialog)
-                    .setTitle("Выключить VPN?")
-                    .setMessage("Браузер перезапустится и будет открывать сайты напрямую.")
-                    .setPositiveButton("Выключить", (d, w) -> {
-                        sVpn.setEnabled(false);
-                        restartApp();
-                    })
-                    .setNegativeButton("Отмена", null)
-                    .show();
+        if (sVpnActive) {
+            disableVpn(() -> {
+                Toast.makeText(this, "VPN выключен", Toast.LENGTH_SHORT).show();
+                refreshAfterVpn(true);
+            });
+            return;
+        }
+        if (sVpn.hasAccount()) {
+            enableVpn();
             return;
         }
         new AlertDialog.Builder(this, R.style.BekDialog)
@@ -1059,51 +1045,120 @@ public class MainActivity extends Activity {
                         + (tvMode ? "на ТВ" : "на телефоне") + " не затронет. "
                         + "Узбекские сайты (.uz) и домашняя сеть — напрямую, чтобы не терять скорость.\n\n"
                         + "WARP обходит блокировки провайдера, но страну для сайтов почти не меняет. "
-                        + "Подключение неофициальное — Cloudflare может его однажды отключить.\n\n"
-                        + "Браузер перезапустится.")
+                        + "Подключение неофициальное — Cloudflare может его однажды отключить.")
                 .setPositiveButton("Включить", (d, w) -> enableVpn())
                 .setNegativeButton("Отмена", null)
                 .show();
     }
 
     private void enableVpn() {
-        if (sVpn.hasAccount()) {
-            sVpn.setEnabled(true);
-            restartApp();
-            return;
-        }
-        Toast.makeText(this, "Подключаюсь к Cloudflare WARP…", Toast.LENGTH_LONG).show();
-        new Thread(() -> {
-            try {
-                sVpn.register();
-                runOnUiThread(() -> {
-                    sVpn.setEnabled(true);
-                    restartApp();
-                });
-            } catch (Exception e) {
-                Log.e(TAG, "WARP registration failed", e);
-                runOnUiThread(() -> new AlertDialog.Builder(this, R.style.BekDialog)
-                        .setTitle("Не удалось подключить WARP")
-                        .setMessage(String.valueOf(e.getMessage()))
-                        .setPositiveButton(android.R.string.ok, null)
-                        .show());
-            }
-        }, "warp-register").start();
+        sVpn.setEnabled(true);
+        sVpnActive = true;
+        // Сразу закрываем прямой путь: пока VPN подключается, сайты не должны открываться мимо него
+        GeckoTuning.applyProxy(true, 0, () -> connectVpn(true));
+        sVpnConnecting = true;
+        updateVpnBadge(null);
+    }
+
+    private void disableVpn(Runnable done) {
+        sVpn.setEnabled(false);
+        sVpn.stop();
+        sVpnActive = false;
+        sVpnConnecting = false;
+        updateVpnBadge(null);
+        GeckoTuning.applyProxy(false, 0, done);
     }
 
     /**
-     * Полный перезапуск процесса: прокси Gecko задаётся только при старте движка.
-     * Новое окно запрашиваем, пока мы на экране (так Android разрешает), потом завершаем процесс.
+     * Подбирает рабочий адрес WARP в фоне и отдаёт прокси движку.
+     * @param reload обновить открытую страницу (да — при включении, нет — при тихом переподключении)
      */
-    private void restartApp() {
-        Toast.makeText(this, "Перезапуск браузера…", Toast.LENGTH_SHORT).show();
-        if (sVpn != null) {
-            sVpn.stop();
+    private void connectVpn(boolean reload) {
+        if (!sVpnActive) {
+            return; // успели выключить
         }
-        Intent i = new Intent(this, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        startActivity(i);
-        geckoView.postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 300);
+        sVpnConnecting = true;
+        updateVpnBadge(null);
+        new Thread(() -> {
+            try {
+                final int port = sVpn.connect((n, total) -> runOnUiThread(() -> {
+                    if (sVpnConnecting) {
+                        updateVpnBadge(n > 1 ? n + "/" + total : null);
+                    }
+                }));
+                runOnUiThread(() -> {
+                    if (!sVpnActive) {
+                        return;
+                    }
+                    GeckoTuning.applyProxy(true, port, () -> {
+                        if (!sVpnActive) {
+                            return;
+                        }
+                        sVpnConnecting = false;
+                        updateVpnBadge(null);
+                        Toast.makeText(this, "VPN подключён", Toast.LENGTH_SHORT).show();
+                        refreshAfterVpn(reload);
+                    });
+                });
+            } catch (VpnManager.CancelledException e) {
+                Log.i(TAG, "VPN connect cancelled");
+            } catch (Exception e) {
+                Log.e(TAG, "VPN connect failed", e);
+                runOnUiThread(() -> onVpnFailed(String.valueOf(e.getMessage())));
+            }
+        }, "vpn-connect").start();
+    }
+
+    private void onVpnFailed(String message) {
+        if (!sVpnActive) {
+            return;
+        }
+        // Туннеля нет — выключаем и говорим об этом прямо, чтобы браузер не остался без интернета
+        disableVpn(() -> {
+        });
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        new AlertDialog.Builder(this, R.style.BekDialog)
+                .setTitle("VPN не подключился и выключен")
+                .setMessage(message)
+                .setPositiveButton("Ещё раз", (d, w) -> enableVpn())
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    /** Если VPN включён, но туннель пропал, подключает его заново. */
+    private void checkVpn() {
+        if (!sVpnActive || sVpnConnecting || vpnChecking) {
+            return;
+        }
+        vpnChecking = true;
+        new Thread(() -> {
+            final boolean ok = sVpn.isHealthy();
+            runOnUiThread(() -> {
+                vpnChecking = false;
+                if (!ok && sVpnActive && !sVpnConnecting) {
+                    Log.w(TAG, "VPN tunnel is down, reconnecting");
+                    connectVpn(false);
+                }
+            });
+        }, "vpn-check").start();
+    }
+
+    /** После переключения: не открывшуюся страницу открыть снова, обычную — обновить. */
+    private void refreshAfterVpn(boolean reload) {
+        if (failedUri != null) {
+            load(failedUri);
+        } else if (reload && isWebUrl(currentUrl) && !fullscreen) {
+            session.reload();
+        }
+    }
+
+    /** Значок справа вверху: «VPN» — работает, «VPN…» — подключается. */
+    private void updateVpnBadge(String detail) {
+        TextView badge = findViewById(R.id.vpn_badge);
+        badge.setVisibility(sVpnActive ? View.VISIBLE : View.GONE);
+        badge.setText(!sVpnConnecting ? "VPN" : detail != null ? "VPN… " + detail : "VPN…");
     }
 
     /** «Выход»: закрыть браузер и остановить всё, включая ядро VPN. */

@@ -32,6 +32,8 @@ android {
             isEnable = true
             reset()
             include("arm64-v8a", "armeabi-v7a")
+            // Только для проверки на эмуляторе (.github/workflows/vpn-test.yml)
+            (findProperty("testAbi") as String?)?.let { include(it) }
             isUniversalApk = false
         }
     }

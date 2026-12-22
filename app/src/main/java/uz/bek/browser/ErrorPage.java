@@ -16,6 +16,10 @@ final class ErrorPage {
 
     /** Включён ли VPN в этом запуске — тогда подсказываем, что виноват может быть он. */
     static volatile boolean vpnActive;
+    /** VPN ещё подключается: страница откроется сама, когда он поднимется. */
+    static volatile boolean vpnConnecting;
+    /** Телефон (меню — кнопка ⋮) или ТВ (меню — долгое OK). */
+    static volatile boolean phone;
 
     private ErrorPage() {
     }
@@ -27,6 +31,7 @@ final class ErrorPage {
                 ? "категория " + error.category + ", код 0x" + Integer.toHexString(error.code)
                 : "";
         String safeUri = TextUtils.htmlEncode(uri != null ? uri : "");
+        String menu = phone ? "меню ⋮" : "долгое OK";
         String html = "<!DOCTYPE html><html lang=\"ru\"><head><meta charset=\"utf-8\">"
                 + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
                 + "<title>Не удалось открыть</title><style>"
@@ -41,11 +46,12 @@ final class ErrorPage {
                 + "</style></head><body>"
                 + "<h1>Не удалось открыть " + TextUtils.htmlEncode(host != null ? host : "страницу") + "</h1>"
                 + "<p>" + TextUtils.htmlEncode(reason) + "</p>"
-                + (vpnActive ? "<p>Сейчас включён VPN (Cloudflare WARP). Если не открывается ничего — выключите его: "
-                        + "долгое OK → «VPN».</p>" : "")
+                + (vpnConnecting ? "<p>VPN подключается — страница откроется сама.</p>"
+                        : vpnActive ? "<p>Сейчас включён VPN. Проверяю связь; если она пропала, браузер переподключится "
+                        + "сам. Выключить VPN: " + menu + " → «VPN».</p>" : "")
                 + "<p class=\"u\">" + safeUri + "<br>" + TextUtils.htmlEncode(code) + "</p>"
                 + "<div><a class=\"p\" href=\"" + safeUri + "\">Попробовать снова</a></div>"
-                + "<p class=\"u\">Домой — долгое OK → «Домой»</p>"
+                + (phone ? "" : "<p class=\"u\">Домой — долгое OK → «Домой»</p>")
                 + "</body></html>";
         return "data:text/html;charset=utf-8;base64,"
                 + Base64.encodeToString(html.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);

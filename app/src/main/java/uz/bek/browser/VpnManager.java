@@ -12,6 +12,7 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -27,9 +28,14 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * VPN только для браузера: бесплатный Cloudflare WARP через ядро sing-box.
@@ -37,7 +43,7 @@ import java.util.concurrent.TimeUnit;
  * sing-box лежит в APK как lib/&lt;abi&gt;/libsingbox.so (это исполняемый файл; из nativeLibraryDir Android
  * разрешает его запускать). Браузер запускает его отдельным процессом с конфигом из assets/vpn/warp-template.json:
  * локальный SOCKS5 на 127.0.0.1:&lt;случайный порт&gt; → WireGuard до Cloudflare WARP. Gecko получает этот прокси
- * через prefs при старте (GeckoTuning), поэтому включение/выключение VPN перезапускает браузер.
+ * через prefs и меняет его на ходу (GeckoTuning.applyProxy), без перезапуска браузера.
  * Сайты .uz и локальная сеть идут напрямую.
  *
  * Аккаунт WARP регистрируется один раз на устройство (как это делают wgcf и подобные утилиты) и хранится в prefs.
@@ -52,13 +58,17 @@ final class VpnManager {
     private static final String WARP_CLIENT_VERSION = "a-6.81-2410012252.0";
     private static final String DEFAULT_PEER_IP = "162.159.192.1";
     private static final String DEFAULT_PEER_KEY = "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=";
-    private static final int PEER_PORT = 2408;
+    /** Последний сработавший адрес: «ip:порт:r|n». */
+    private static final String PREF_GOOD = "warp_endpoint";
+    private static final int PROBE_MS = 3500;
 
     private final Context context;
     private final SharedPreferences prefs;
     private final ArrayDeque<String> log = new ArrayDeque<>();
-    private Process process;
-    private int port;
+    private final Object connectLock = new Object();
+    private final AtomicInteger generation = new AtomicInteger();
+    private volatile Process process;
+    private volatile int port;
 
     VpnManager(Context context) {
         this.context = context.getApplicationContext();
@@ -204,39 +214,134 @@ final class VpnManager {
 
     // ------------------------------------------------------------ процесс sing-box
 
+    /** Ход подключения: какой адрес Cloudflare пробуем сейчас. Вызывается не из UI-потока. */
+    interface Progress {
+        void onTry(int number, int total);
+    }
+
+    /** Подключение отменили (VPN выключили, пока он подключался). */
+    static final class CancelledException extends IOException {
+        CancelledException() {
+            super("подключение отменено");
+        }
+    }
+
     /**
-     * Запускает sing-box (если ещё не запущен) и ждёт, пока откроется локальный порт — до ~3 с.
+     * Поднимает туннель и проверяет, что через него действительно открываются сайты. Часть адресов и портов
+     * WARP не отвечает или режется провайдером, поэтому перебираем их; сработавший запоминаем и в следующий
+     * раз начинаем с него. Блокирующий вызов (до ~40 с, обычно 1–3 с) — не из UI-потока.
      * Возвращает порт SOCKS5-прокси для Gecko.
      */
-    synchronized int start() throws IOException {
-        if (process != null && process.isAlive() && port > 0) {
-            return port;
+    int connect(Progress progress) throws IOException {
+        final int gen = generation.get();
+        synchronized (connectLock) {
+            checkCancelled(gen);
+            if (!isAvailable()) {
+                throw new IOException("в этой сборке нет ядра VPN");
+            }
+            JSONObject account;
+            try {
+                if (!hasAccount()) {
+                    register();
+                    checkCancelled(gen);
+                }
+                account = new JSONObject(prefs.getString(PREF_ACCOUNT, "{}"));
+            } catch (JSONException e) {
+                throw new IOException("Cloudflare прислал непонятный ответ", e);
+            }
+            List<String> list = candidates(account);
+            for (int i = 0; i < list.size(); i++) {
+                checkCancelled(gen);
+                progress.onTry(i + 1, list.size());
+                String candidate = list.get(i);
+                int p = launch(account, candidate, gen);
+                if (tunnelWorks(p, PROBE_MS)) {
+                    checkCancelled(gen);
+                    prefs.edit().putString(PREF_GOOD, candidate).apply();
+                    Log.i(TAG, "WARP works via " + candidate + ", socks port " + p);
+                    return p;
+                }
+                Log.w(TAG, "WARP does not answer via " + candidate);
+            }
+            checkCancelled(gen);
+            killProcess();
+            if (!directInternet()) {
+                throw new IOException("Похоже, сейчас нет интернета. Проверьте сеть и попробуйте ещё раз.");
+            }
+            // Вдруг дело в самом аккаунте: следующая попытка зарегистрирует новый
+            prefs.edit().remove(PREF_ACCOUNT).remove(PREF_GOOD).apply();
+            throw new IOException("Интернет есть, но Cloudflare WARP не ответил ни по одному из " + list.size()
+                    + " адресов. Скорее всего, эта сеть блокирует WARP — попробуйте другую "
+                    + "(Wi-Fi вместо мобильной или наоборот).\n\n" + lastLog());
         }
-        String accountJson = prefs.getString(PREF_ACCOUNT, null);
-        if (accountJson == null) {
-            throw new IOException("нет аккаунта WARP");
-        }
-        if (!isAvailable()) {
-            throw new IOException("в этой сборке нет ядра VPN");
-        }
-        if (port <= 0) {
-            port = freePort();
-        }
+    }
 
+    /** Жив ли туннель прямо сейчас. Блокирующий вызов. */
+    boolean isHealthy() {
+        Process p = process;
+        return p != null && p.isAlive() && (tunnelWorks(port, PROBE_MS) || tunnelWorks(port, PROBE_MS));
+    }
+
+    /** Останавливает ядро и отменяет подключение, если оно идёт. Не блокирует. */
+    void stop() {
+        generation.incrementAndGet();
+        killProcess();
+    }
+
+    private void checkCancelled(int gen) throws CancelledException {
+        if (gen != generation.get()) {
+            killProcess();
+            throw new CancelledException();
+        }
+    }
+
+    private synchronized void killProcess() {
+        if (process != null) {
+            process.destroy();
+            process = null;
+        }
+    }
+
+    /** Варианты «адрес:порт:r» (r — с меткой клиента reserved, n — без неё). */
+    private List<String> candidates(JSONObject account) {
+        String own = account.optString("peer_ip", DEFAULT_PEER_IP);
+        LinkedHashSet<String> set = new LinkedHashSet<>();
+        String good = prefs.getString(PREF_GOOD, null);
+        if (good != null) {
+            set.add(good);
+        }
+        set.addAll(Arrays.asList(
+                "162.159.192.1:2408:r",
+                "188.114.97.3:854:r",
+                own + ":2408:n",
+                "188.114.99.2:8886:r",
+                "162.159.192.7:880:r",
+                "188.114.96.1:1701:r",
+                own + ":500:n",
+                "188.114.98.9:2408:n",
+                own + ":4500:r",
+                "188.114.97.3:1701:n"));
+        return new ArrayList<>(set);
+    }
+
+    /** Запускает sing-box на один адрес WARP и ждёт, пока откроется локальный порт. */
+    private int launch(JSONObject a, String candidate, int gen) throws IOException {
+        String[] c = candidate.split(":");
+        int newPort = freePort();
         String config;
         try {
-            JSONObject a = new JSONObject(accountJson);
             config = readAsset("vpn/warp-template.json")
-                    .replace("__SOCKS_PORT__", String.valueOf(port))
+                    .replace("__SOCKS_PORT__", String.valueOf(newPort))
                     .replace("__ADDR_V4__", a.getString("addr_v4"))
                     .replace("__ADDR_V6__", a.getString("addr_v6"))
                     .replace("__PRIVATE_KEY__", a.getString("private_key"))
-                    .replace("__PEER_IP__", a.getString("peer_ip"))
-                    .replace("__PEER_PORT__", String.valueOf(PEER_PORT))
+                    .replace("__PEER_IP__", c[0])
+                    .replace("__PEER_PORT__", c[1])
                     .replace("__PEER_PUBLIC_KEY__", a.getString("peer_public_key"))
-                    .replace("__RESERVED__", a.getJSONArray("reserved").toString());
+                    .replace("__RESERVED__", "n".equals(c[2]) ? "[0,0,0]" : a.getJSONArray("reserved").toString());
         } catch (JSONException e) {
-            throw new IOException("повреждён сохранённый аккаунт WARP", e);
+            prefs.edit().remove(PREF_ACCOUNT).apply();
+            throw new IOException("повреждён сохранённый аккаунт WARP, попробуйте ещё раз", e);
         }
 
         File dir = new File(context.getFilesDir(), "vpn");
@@ -254,33 +359,98 @@ final class VpnManager {
         synchronized (log) {
             log.clear();
         }
-        final Process p = pb.start();
-        process = p;
+        final Process p;
+        synchronized (this) {
+            checkCancelled(gen);
+            killProcess();
+            p = pb.start();
+            process = p;
+            port = newPort;
+        }
         Thread reader = new Thread(() -> pumpLog(p), "sing-box-log");
         reader.setDaemon(true);
         reader.start();
 
-        long deadline = SystemClock.uptimeMillis() + 3000;
+        long deadline = SystemClock.uptimeMillis() + 5000;
         while (SystemClock.uptimeMillis() < deadline) {
+            checkCancelled(gen);
             if (!p.isAlive()) {
-                process = null;
-                throw new IOException("ядро VPN завершилось:\n" + lastLog());
+                SystemClock.sleep(100); // дать дочитать лог
+                throw new IOException("Ядро VPN завершилось:\n" + lastLog());
             }
-            if (portOpen(port)) {
-                Log.i(TAG, "sing-box is up on 127.0.0.1:" + port);
-                return port;
+            if (portOpen(newPort)) {
+                return newPort;
             }
-            SystemClock.sleep(100);
+            SystemClock.sleep(50);
         }
-        stop();
-        throw new IOException("ядро VPN не запустилось за 3 секунды:\n" + lastLog());
+        killProcess();
+        throw new IOException("Ядро VPN не запустилось за 5 секунд:\n" + lastLog());
     }
 
-    synchronized void stop() {
-        if (process != null) {
-            process.destroy();
-            process = null;
+    /**
+     * Настоящая проверка: через SOCKS5 просим у Cloudflare страницу trace и ищем в ней «warp=on»
+     * (или plus). Имя сайта передаём как есть, чтобы заодно проверить DNS внутри туннеля.
+     */
+    private static boolean tunnelWorks(int socksPort, int timeoutMs) {
+        final Socket s = new Socket();
+        // soTimeout действует на каждое чтение отдельно, поэтому общий срок держит этот поток
+        Thread killer = new Thread(() -> {
+            SystemClock.sleep(timeoutMs);
+            try {
+                s.close();
+            } catch (IOException ignored) {
+                // уже закрыт
+            }
+        }, "vpn-probe-timeout");
+        killer.setDaemon(true);
+        killer.start();
+        try {
+            s.connect(new InetSocketAddress("127.0.0.1", socksPort), 1000);
+            OutputStream out = s.getOutputStream();
+            DataInputStream in = new DataInputStream(s.getInputStream());
+            out.write(new byte[]{5, 1, 0});
+            if (in.readByte() != 5 || in.readByte() != 0) {
+                return false;
+            }
+            byte[] host = "www.cloudflare.com".getBytes(StandardCharsets.US_ASCII);
+            ByteArrayOutputStream req = new ByteArrayOutputStream();
+            req.write(new byte[]{5, 1, 0, 3, (byte) host.length});
+            req.write(host);
+            req.write(new byte[]{0, 80});
+            out.write(req.toByteArray());
+            in.readByte();
+            if (in.readByte() != 0) {
+                return false;
+            }
+            in.readByte();
+            int type = in.readByte();
+            in.readFully(new byte[(type == 4 ? 16 : type == 3 ? in.readUnsignedByte() : 4) + 2]);
+            out.write(("GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n")
+                    .getBytes(StandardCharsets.US_ASCII));
+            String body = readAll(in);
+            return body.contains("warp=on") || body.contains("warp=plus");
+        } catch (IOException e) {
+            return false;
+        } finally {
+            try {
+                s.close();
+            } catch (IOException ignored) {
+                // не важно
+            }
         }
+    }
+
+    /** Есть ли интернет без VPN — чтобы не винить WARP, когда сети просто нет. */
+    private static boolean directInternet() {
+        for (String ip : new String[]{"1.1.1.1", "8.8.8.8"}) {
+            try (Socket s = new Socket()) {
+                s.connect(new InetSocketAddress(ip, 443), 3000);
+                return true;
+            } catch (IOException ignored) {
+                // пробуем следующий
+            }
+        }
+        return false;
     }
 
     private void pumpLog(Process p) {
