@@ -107,6 +107,7 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get install -y -q tesseract-ocr >/dev/null
           # Первый адрес в списке специально недоступен: браузер должен сам перейти к следующему
           sudo iptables -A OUTPUT -p udp --dport 2408 -j DROP
 
