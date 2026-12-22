@@ -6,7 +6,7 @@
     <!-- Самообновление из GitHub Releases (Updater.java) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- ТВ: пульт вместо тачскрина, но ставится и на обычные устройства -->
+    <!-- Один APK для ТВ (пульт) и телефона (сенсор): режим выбирается при запуске -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -26,7 +26,6 @@
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density|fontScale"
             android:exported="true"
             android:launchMode="singleTask"
-            android:screenOrientation="landscape"
             android:windowSoftInputMode="adjustNothing">
 
             <!-- Видно и в лаунчерах Google TV, и в обычных/open-source лаунчерах -->

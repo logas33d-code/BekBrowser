@@ -11,7 +11,7 @@
         <item name="android:windowBackground">@drawable/dialog_bg</item>
         <item name="android:windowAnimationStyle">@style/BekDialogAnim</item>
         <item name="android:windowMinWidthMajor">45%</item>
-        <item name="android:windowMinWidthMinor">60%</item>
+        <item name="android:windowMinWidthMinor">90%</item>
         <item name="android:backgroundDimAmount">0.55</item>
         <item name="android:colorBackground">#FF1F1030</item>
         <item name="android:colorAccent">#FFFF3EA5</item>

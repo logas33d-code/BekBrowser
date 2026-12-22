@@ -57,7 +57,25 @@
     font-size: 28px; font-weight: 700; color: #fff;
   }
   .hint { margin-top: auto; color: #8a7398; font-size: 15px; text-align: center; line-height: 1.6; }
+  .hint-phone { display: none; }
+
+  /* Телефон (MainActivity открывает домашнюю с #phone): всё компактнее и под палец */
+  html.phone body { padding: 7vh 18px 16px; }
+  html.phone .logo { width: 88px; height: 88px; margin-bottom: 10px; }
+  html.phone h1 { font-size: 32px; }
+  html.phone .sub { font-size: 15px; margin-bottom: 26px; }
+  html.phone form { width: 100%; gap: 8px; margin-bottom: 26px; }
+  html.phone input[type=search] { font-size: 17px; padding: 13px 16px; border-radius: 14px; min-width: 0; }
+  html.phone button { font-size: 16px; padding: 0 18px; border-radius: 14px; }
+  html.phone .grid { width: 100%; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  html.phone a.tile { height: 104px; font-size: 15px; border-radius: 18px; }
+  html.phone .ico { width: 46px; height: 46px; font-size: 23px; border-radius: 14px; margin-bottom: 8px; }
+  html.phone a.tile:hover { transform: none; box-shadow: none; }
+  html.phone .hint { font-size: 13px; }
+  html.phone .hint-tv { display: none; }
+  html.phone .hint-phone { display: block; }
 </style>
+<script>if (location.hash === '#phone') document.documentElement.classList.add('phone');</script>
 </head>
 <body>
   <img class="logo" src="logo.png" alt="">
@@ -75,7 +93,12 @@
     <a class="tile" href="https://ru.wikipedia.org/"><div class="ico" style="background:#5f6b75">W</div>Википедия</a>
   </div>
 
-  <div class="hint">
+  <div class="hint hint-phone">
+    Внизу: домой · адрес или поиск · обновить · ⋮ меню (VPN, голос, версия ПК/мобильная)<br>
+    Долгое нажатие на ссылку — копировать или поделиться
+  </div>
+
+  <div class="hint hint-tv">
     Стрелки — курсор · OK — нажать · у края экрана — прокрутка · CH+/CH− — страница вверх/вниз<br>
     Долгое OK или долгое «Назад» — меню (адрес, голос, домой, версия ПК/мобильная)
   </div>
