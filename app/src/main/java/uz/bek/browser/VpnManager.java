@@ -68,7 +68,7 @@ final class VpnManager {
     private static final String PREF_GOOD = "warp_endpoint";
     private static final int PROBE_MS = 3500;
     /** Через 443 дольше: TCP, TLS и вход в туннель. */
-    private static final int PROBE_443_MS = 8000;
+    private static final int PROBE_443_MS = 10000;
 
     /** Запасной путь — WARP через порт 443 (MASQUE), программа usque. Аккаунт отдельный. */
     private static final String PREF_MASQUE = "masque_account";
@@ -546,7 +546,9 @@ final class VpnManager {
             }
             int p = freePort();
             List<String> cmd = new ArrayList<>(Arrays.asList(masqueBinary().getPath(), "socks", "-c", cfg.getPath(),
-                    "-b", "127.0.0.1", "-p", String.valueOf(p), "-P", c[1], "-d", "1.1.1.1", "-d", "1.0.0.1"));
+                    "-b", "127.0.0.1", "-p", String.valueOf(p), "-P", c[1], "-d", "1.1.1.1", "-d", "1.0.0.1",
+                    // Подключаться сразу: иначе первый запрос только «будит» туннель и теряется (+5 с)
+                    "--always-reconnect", "-r", "3s"));
             if ("h2".equals(c[0])) {
                 cmd.add("--http2");
             }
