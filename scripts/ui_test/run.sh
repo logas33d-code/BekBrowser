@@ -66,7 +66,7 @@ adb shell ls $P
 # Клавиатура эмулятора со стрелками — вместо пульта
 DEV=$(adb shell getevent -pl | awk '/add device/{d=$4} /KEY_DOWN /{print d; exit}'); echo "remote: $DEV"
 key() { adb shell "sendevent $DEV 1 $1 1; sendevent $DEV 0 0 0; sleep ${2:-0.08}; sendevent $DEV 1 $1 0; sendevent $DEV 0 0 0"; }
-OK=28; BACK=158; UP=103; DOWN=108; LEFT=105; RIGHT=106
+PGDN=109; OK=28; BACK=158; UP=103; DOWN=108; LEFT=105; RIGHT=106
 adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 20; shot t01_home
 key $RIGHT; sleep 1; key $OK; sleep 0.25; shot t02_typing_early; sleep 3; shot t03_typing
 adb shell input text hello; sleep 1; shot t04_typed
@@ -89,6 +89,17 @@ for n in 1 2 3 4 5 6; do
   sleep 0.5; key $OK; sleep 6; ime loop$n; shot t2${n}_loop_open; key $BACK; sleep 3; shot t2${n}_loop_shut
   [ $n = 1 ] && key $LEFT 0.1; sleep 1
 done
+# Прокрутка у края: окна поверх страницы (modal.html), обычная страница, настройки uBO
+scroll_test() { # scroll_test <вид> [сколько секунд держать «вниз»]
+  adb shell am force-stop $PKG; open "http://localhost:8000/modal.html?$1#$1" 12
+  key $DOWN "${2:-3.5}"; sleep 1; shot "m_$1_1down"; key $UP 0.2; sleep 1; key $UP "${2:-3.5}"; sleep 1; shot "m_$1_2up"; }
+for k in auto wrap hidden tall frame app page; do scroll_test $k; done
+key $PGDN; sleep 2; shot m_page_3pgdn
+# Кнопка под краем экрана: долистать, подвести курсор и нажать — окно должно закрыться (метка CLOSED)
+adb shell am force-stop $PKG; open "http://localhost:8000/modal.html?z#tall" 12; key $DOWN 3.5
+for i in 1 2; do key $UP 0.1; sleep 0.5; done; key $OK; sleep 1; shot m_click_1; key $UP 0.05; sleep 0.5; key $OK; sleep 1; shot m_click_2
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 14
+key $OK 1.0; sleep 2; for i in 1 2 3 4; do key $DOWN; sleep 1; done; key $OK; sleep 8; shot m_ubo_0; key $DOWN 3.5; sleep 1; shot m_ubo_1down
 adb logcat -d -s BekBrowser AndroidRuntime | tail -40
 adb logcat -d | grep -A12 'FATAL EXCEPTION' | head -40
 exit 0

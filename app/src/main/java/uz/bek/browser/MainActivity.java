@@ -97,6 +97,7 @@ public class MainActivity extends Activity {
     private GeckoView geckoView;
     private GeckoSession session;
     private CursorController cursor;
+    private PageScroller scroller;
     private ProgressBar progress;
     private TextView loadStatus;
     private Updater updater;
@@ -175,7 +176,9 @@ public class MainActivity extends Activity {
         session = createSession();
         geckoView.setSession(session);
         geckoView.requestFocus();
-        cursor = new CursorController(geckoView, cursorView, session);
+        scroller = new PageScroller(geckoView, sRuntime);
+        scroller.setSession(session);
+        cursor = new CursorController(geckoView, cursorView, scroller);
         updater = new Updater(this, updateStatus);
         phoneInput = new PhoneInput(this, this::onPhoneText);
         setupMobileBar();
@@ -413,7 +416,7 @@ public class MainActivity extends Activity {
             }
             session = createSession();
             geckoView.setSession(session);
-            cursor.setSession(session);
+            scroller.setSession(session);
             toolbarMax = -1; // новой вкладке движка размеры панели нужно сообщить заново
             layoutUi();
             load(currentUrl);
