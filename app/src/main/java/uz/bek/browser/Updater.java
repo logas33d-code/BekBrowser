@@ -159,7 +159,7 @@ final class Updater {
         }
         msg.append(" Скачивается в фоне — можно продолжать пользоваться браузером.");
 
-        new AlertDialog.Builder(activity, R.style.BekDialog)
+        new Glass.Builder(activity)
                 .setTitle("Обновление BekBrowser")
                 .setMessage(msg.toString())
                 .setPositiveButton("Обновить", (d, w) -> startUpdate(r))
@@ -172,7 +172,7 @@ final class Updater {
     private void startUpdate(Release r) {
         if (!activity.getPackageManager().canRequestPackageInstalls()) {
             waitingForPermission = r;
-            new AlertDialog.Builder(activity, R.style.BekDialog)
+            new Glass.Builder(activity)
                     .setTitle("Нужно разрешение")
                     .setMessage("Разрешите BekBrowser устанавливать приложения — это нужно только для его "
                             + "собственных обновлений. В открывшихся настройках включите переключатель "
@@ -192,7 +192,7 @@ final class Updater {
             activity.startActivity(i);
         } catch (ActivityNotFoundException e) {
             waitingForPermission = null;
-            new AlertDialog.Builder(activity, R.style.BekDialog)
+            new Glass.Builder(activity)
                     .setTitle("Откройте настройки вручную")
                     .setMessage("Настройки → Приложения → Специальный доступ → Установка неизвестных "
                             + "приложений → BekBrowser → Разрешить. Потом снова выберите «Проверить "

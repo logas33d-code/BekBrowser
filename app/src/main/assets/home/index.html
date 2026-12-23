@@ -5,102 +5,209 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BekBrowser</title>
 <style>
-  :root { color-scheme: dark; }
+  :root {
+    color-scheme: dark;
+    --glass: rgba(255,255,255,.06); --glass-hi: rgba(255,255,255,.12);
+    --line: rgba(255,255,255,.10); --text: rgba(255,255,255,.92); --dim: rgba(255,255,255,.52);
+    --pink: #ff8ccb; --ease: cubic-bezier(.22,.8,.24,1);
+  }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
-  @keyframes appear { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  html { height: 100%; background: #110a1f; }
+  html, body { margin: 0; overflow: hidden; }
   body {
-    font-family: system-ui, "Roboto", sans-serif;
-    background: radial-gradient(ellipse at top, #2a1240 0%, #0d0716 70%);
-    color: #f4eef6;
-    display: flex; flex-direction: column; align-items: center;
-    padding: 6vh 4vw;
-  }
-  h1 { font-weight: 700; font-size: 44px; margin: 0 0 4px; letter-spacing: .5px; }
-  .logo { width: 112px; height: 112px; image-rendering: pixelated; margin-bottom: 14px;
-          filter: drop-shadow(0 0 12px rgba(255,62,165,.5)); animation: appear .45s ease-out both; }
-  h1, .sub, form, .grid, .hint { animation: appear .45s cubic-bezier(.2,.8,.2,1) both; }
-  .sub { animation-delay: .05s; } form { animation-delay: .1s; } .grid { animation-delay: .15s; } .hint { animation-delay: .25s; }
-  .sub { color: #ff3ea5; font-size: 17px; margin-bottom: 4vh; }
-  form { width: min(760px, 92vw); display: flex; gap: 12px; margin-bottom: 5vh; }
-  input[type=search] {
-    flex: 1; font-size: 24px; padding: 16px 22px; border-radius: 16px;
-    border: 2px solid #3d2452; background: #160b22; color: #fff; outline: none;
-  }
-  input[type=search]:focus, input[type=search]:hover { border-color: #ff3ea5; }
-  button {
-    font-size: 22px; padding: 0 28px; border-radius: 16px; border: 0;
-    background: #ff3ea5; color: #160b22; font-weight: 600; cursor: pointer;
-    transition: transform .2s cubic-bezier(.2,.9,.3,1.3), box-shadow .2s;
-  }
-  button:hover { transform: scale(1.05); box-shadow: 0 6px 20px rgba(255,62,165,.4); }
-  button:active { transform: scale(.96); }
-  input[type=search] { transition: border-color .18s, box-shadow .18s; }
-  input[type=search]:hover, input[type=search]:focus { box-shadow: 0 0 0 4px rgba(255,62,165,.18); }
-  .grid {
-    display: grid; grid-template-columns: repeat(3, 200px); gap: 22px; justify-content: center;
-  }
-  a.tile {
+    height: 100%; font-family: "Roboto", system-ui, sans-serif; color: var(--text);
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    height: 130px; border-radius: 20px; background: #1f1030; color: #f4eef6;
-    text-decoration: none; font-size: 19px; border: 2px solid transparent;
-    transition: transform .22s cubic-bezier(.2,.9,.3,1.3), border-color .18s, background .18s, box-shadow .22s;
+    padding: 0 24px 40px;
   }
-  a.tile:hover { transform: translateY(-4px) scale(1.07); border-color: #ff3ea5; background: #2a1640;
-                 box-shadow: 0 10px 28px rgba(255,62,165,.28); }
-  a.tile:active { transform: scale(.97); transition-duration: .08s; }
-  .ico { transition: transform .25s cubic-bezier(.2,.9,.3,1.3); }
-  a.tile:hover .ico { transform: scale(1.1) rotate(-4deg); }
-  .ico {
-    width: 56px; height: 56px; border-radius: 16px; margin-bottom: 10px;
+  /* Мягкие пятна света. Без blur и бесконечной анимации: на приставке с 2 ГБ это тормозит */
+  .bg {
+    position: fixed; left: 0; right: 0; top: 0; bottom: -240px; z-index: -1;
+    background:
+      radial-gradient(46% 52% at 18% 6%, rgba(255,104,186,.26), transparent 100%),
+      radial-gradient(52% 58% at 86% 16%, rgba(134,108,255,.32), transparent 100%),
+      radial-gradient(70% 46% at 52% 104%, rgba(92,128,255,.20), transparent 100%),
+      #110a1f;
+  }
+
+  .head { display: flex; flex-direction: column; align-items: center; }
+  .logo {
+    width: 68px; height: 68px; border-radius: 22px; overflow: hidden; margin-bottom: 14px;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.16), 0 10px 34px rgba(255,92,178,.22);
+  }
+  .logo img { width: 100%; height: 100%; display: block; image-rendering: pixelated; transform: scale(1.09); }
+  h1 { font-weight: 300; font-size: 32px; line-height: 1.15; margin: 0; letter-spacing: .4px; }
+  h1 b { font-weight: 500; }
+  .sub { color: var(--dim); font-size: 14px; margin-top: 7px; letter-spacing: .2px; }
+
+  form {
+    width: min(620px, 100%); height: 60px; margin: 28px 0 24px; padding: 0 7px 0 22px;
+    display: flex; align-items: center; gap: 14px; border-radius: 30px;
+    background: var(--glass); border: 1px solid var(--line);
+    transition: transform .42s var(--ease), background .2s, border-color .2s, box-shadow .2s;
+  }
+  form:hover { background: rgba(255,255,255,.085); }
+  form:focus-within {
+    background: rgba(255,255,255,.10); border-color: rgba(255,140,203,.55);
+    box-shadow: 0 0 0 5px rgba(255,140,203,.09), 0 14px 44px rgba(0,0,0,.28);
+  }
+  svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  form > svg { flex: none; width: 21px; height: 21px; color: var(--dim); }
+  input {
+    flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none;
+    font: inherit; font-size: 20px; color: #fff; caret-color: var(--pink);
+  }
+  input::placeholder { color: var(--dim); opacity: 1; }
+  button {
+    flex: none; width: 46px; height: 46px; border: 0; border-radius: 50%; padding: 0; cursor: pointer;
     display: flex; align-items: center; justify-content: center;
-    font-size: 28px; font-weight: 700; color: #fff;
+    background: rgba(255,255,255,.09); color: var(--text); transition: background .2s, color .2s, transform .2s var(--ease);
   }
-  .hint { margin-top: auto; color: #8a7398; font-size: 15px; text-align: center; line-height: 1.6; }
+  button svg { width: 21px; height: 21px; }
+  button:hover, form:focus-within button { background: rgba(255,110,186,.30); color: #fff; }
+  button:active { transform: scale(.93); }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 150px); gap: 16px; }
+  a.tile {
+    height: 112px; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: var(--text); text-decoration: none; font-size: 15px; letter-spacing: .1px;
+    background: var(--glass); border: 1px solid rgba(255,255,255,.07);
+    transition: transform .28s var(--ease), background .2s, border-color .2s;
+  }
+  a.tile:hover { background: var(--glass-hi); border-color: rgba(255,255,255,.18); transform: translateY(-3px); }
+  a.tile:active { transform: scale(.97); }
+  .ico {
+    width: 44px; height: 44px; border-radius: 50%; margin-bottom: 11px; display: flex; align-items: center; justify-content: center;
+    font-size: 20px; font-weight: 500; background: color-mix(in srgb, var(--c) 20%, transparent); color: var(--c);
+  }
+  .ico svg { width: 20px; height: 20px; fill: currentColor; margin-left: 2px; }
+
+  .hint {
+    position: absolute; left: 0; right: 0; bottom: 20px; text-align: center;
+    color: rgba(255,255,255,.40); font-size: 13px; line-height: 1.6;
+  }
+  .hint span { white-space: nowrap; margin: 0 9px; }
+  .hint i { font-style: normal; color: rgba(255,255,255,.66); }
   .hint-phone { display: none; }
 
-  /* Телефон (MainActivity открывает домашнюю с #phone): всё компактнее и под палец */
-  html.phone body { padding: 7vh 18px 16px; }
-  html.phone .logo { width: 88px; height: 88px; margin-bottom: 10px; }
-  html.phone h1 { font-size: 32px; }
-  html.phone .sub { font-size: 15px; margin-bottom: 26px; }
-  html.phone form { width: 100%; gap: 8px; margin-bottom: 26px; }
-  html.phone input[type=search] { font-size: 17px; padding: 13px 16px; border-radius: 14px; min-width: 0; }
-  html.phone button { font-size: 16px; padding: 0 18px; border-radius: 14px; }
-  html.phone .grid { width: 100%; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-  html.phone a.tile { height: 104px; font-size: 15px; border-radius: 18px; }
-  html.phone .ico { width: 46px; height: 46px; font-size: 23px; border-radius: 14px; margin-bottom: 8px; }
-  html.phone a.tile:hover { transform: none; box-shadow: none; }
-  html.phone .hint { font-size: 13px; }
+  @keyframes appear { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  .head, .grid, .hint { transition: opacity .26s ease, translate .42s var(--ease); }
+  .head { animation: appear .5s var(--ease) backwards; } form { animation: appear .5s .05s var(--ease) backwards; }
+  .grid { animation: appear .5s .1s var(--ease) backwards; } .hint { animation: appear .5s .18s var(--ease) backwards; }
+
+  /* Открыта клавиатура: строка поиска уезжает к верхнему краю (сдвиг считает скрипт), остальное тает */
+  html.typing .head { opacity: 0; translate: 0 -26px; }
+  html.typing .grid, html.typing .hint { opacity: 0; translate: 0 18px; pointer-events: none; }
+
+  /* Телефон (MainActivity открывает домашнюю с #phone) */
+  html.phone body { justify-content: flex-start; padding: 15vh 20px 0; }
+  /* Верхний край — цвета строки состояния, без видимой границы под ней */
+  html.phone .bg {
+    background:
+      radial-gradient(74% 26% at 4% 26%, rgba(255,104,186,.26), transparent 100%),
+      radial-gradient(80% 27% at 100% 30%, rgba(134,108,255,.34), transparent 100%),
+      radial-gradient(90% 24% at 50% 74%, rgba(92,128,255,.16), transparent 100%),
+      #110a1f;
+  }
+  html.phone .logo { width: 74px; height: 74px; border-radius: 24px; }
+  html.phone form { height: 56px; margin: 34px 0 20px; padding-left: 19px; gap: 12px; }
+  html.phone input { font-size: 17px; }
+  html.phone button { width: 42px; height: 42px; }
+  html.phone .grid { width: 100%; grid-template-columns: repeat(3, 1fr); gap: 11px; }
+  html.phone a.tile { height: 106px; font-size: 14px; }
+  html.phone a.tile:hover { transform: none; }
   html.phone .hint-tv { display: none; }
-  html.phone .hint-phone { display: block; }
+  html.phone .hint-phone { display: block; bottom: 14px; }
 </style>
 <script>if (location.hash === '#phone') document.documentElement.classList.add('phone');</script>
 </head>
 <body>
-  <img class="logo" src="logo.png" alt="">
-  <h1>BekBrowser</h1>
-  <div class="sub">реклама блокируется uBlock Origin</div>
+  <div class="bg"></div>
+
+  <div class="head">
+    <div class="logo"><img src="logo.png" alt=""></div>
+    <h1><b>Bek</b>Browser</h1>
+    <div class="sub">реклама блокируется uBlock Origin</div>
+  </div>
 
   <form action="https://www.google.com/search" method="get">
-    <input type="search" name="q" placeholder="Поиск в Google или адрес" autocomplete="off">
-    <button type="submit">Найти</button>
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="M21 21l-4.6-4.6"/></svg>
+    <input type="search" name="q" placeholder="Поиск или адрес сайта" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <button type="submit" aria-label="Найти"><svg viewBox="0 0 24 24"><path d="M5 12h14M12.5 5.5L19 12l-6.5 6.5"/></svg></button>
   </form>
 
   <div class="grid">
-    <a class="tile" href="https://www.youtube.com/"><div class="ico" style="background:#e53935">▶</div>YouTube</a>
-    <a class="tile" href="https://www.google.com/"><div class="ico" style="background:#4285f4">G</div>Google</a>
-    <a class="tile" href="https://ru.wikipedia.org/"><div class="ico" style="background:#5f6b75">W</div>Википедия</a>
-  </div>
-
-  <div class="hint hint-phone">
-    Внизу: домой · адрес или поиск · обновить · ⋮ меню (VPN, голос, версия ПК/мобильная)<br>
-    Долгое нажатие на ссылку — копировать или поделиться
+    <a class="tile" href="https://www.youtube.com/"><div class="ico" style="--c:#ff7a7a"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg></div>YouTube</a>
+    <a class="tile" href="https://www.google.com/"><div class="ico" style="--c:#8ab4ff">G</div>Google</a>
+    <a class="tile" href="https://ru.wikipedia.org/"><div class="ico" style="--c:#d5cfe2">W</div>Википедия</a>
   </div>
 
   <div class="hint hint-tv">
-    Стрелки — курсор · OK — нажать · у края экрана — прокрутка · CH+/CH− — страница вверх/вниз<br>
-    Долгое OK или долгое «Назад» — меню (адрес, голос, домой, версия ПК/мобильная)
+    <span><i>OK</i> нажать</span><span><i>OK долго</i> меню</span><span><i>CH+ CH−</i> листать страницу</span>
   </div>
+  <div class="hint hint-phone">Долгое нажатие на ссылку — копировать и поделиться</div>
+
+<script>
+(function () {
+  var root = document.documentElement, body = document.body;
+  var form = document.querySelector('form'), input = document.querySelector('input'), go = document.querySelector('button');
+  var typing = false, since = 0, width = 0, full = 0, startX = null, startY = 0;
+
+  function viewH() { return window.visualViewport ? visualViewport.height : innerHeight; }
+
+  // Высоту страницы запоминаем в пикселях: когда клавиатура сжимает окно, вёрстка не должна прыгать
+  function measure() {
+    body.style.height = '';
+    width = innerWidth;
+    full = innerHeight;
+    body.style.height = full + 'px';
+  }
+
+  function raise(on) {
+    if (on === typing) return;
+    typing = on;
+    since = Date.now();
+    startX = null;
+    var top = root.classList.contains('phone') ? 18 : Math.round(full * .07);
+    form.style.transform = on ? 'translateY(' + -(form.offsetTop - top) + 'px)' : '';
+    root.classList.toggle('typing', on);
+    scrollTo(0, 0);
+  }
+
+  input.addEventListener('focus', function () { raise(true); });
+  input.addEventListener('click', function () { raise(true); });
+  input.addEventListener('blur', function () { raise(false); });
+  // Кнопка не забирает фокус: иначе строка уехала бы вниз раньше, чем нажатие дойдёт до кнопки
+  go.addEventListener('mousedown', function (e) { e.preventDefault(); });
+
+  // Клавиатуру закрыли: окно снова полной высоты…
+  function resized() {
+    // Повернули экран. Мелкие отличия ширины (масштаб ПК-версии при открытии клавиатуры) — не поворот
+    if (Math.abs(innerWidth - width) > width * .2) { raise(false); measure(); return; }
+    if (typing && Date.now() - since > 700 && viewH() > full - 60) raise(false);
+    if (!typing && innerHeight >= full && (innerHeight > full || innerWidth !== width)) measure();
+  }
+  addEventListener('resize', resized);
+  if (window.visualViewport) visualViewport.addEventListener('resize', resized);
+  // …или, если клавиатура размер окна не меняет, снова поехал курсор пульта (пока она открыта, стрелки у неё)
+  addEventListener('mousemove', function (e) {
+    if (!typing || Date.now() - since < 700) return;
+    if (startX === null) { startX = e.clientX; startY = e.clientY; return; }
+    if (Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY) > 12) raise(false);
+  });
+  addEventListener('scroll', function () { if (scrollY) scrollTo(0, 0); });
+  addEventListener('pageshow', function (e) { if (e.persisted) { input.blur(); raise(false); measure(); } });
+
+  form.addEventListener('submit', function (e) {
+    var s = input.value.trim(), scheme = /^https?:\/\//i.test(s);
+    if (!s) { e.preventDefault(); return; }
+    if (scheme || (!/\s/.test(s) && /^[^\/?#@]+\.[a-zа-яё][a-zа-яё0-9-]+(:\d+)?([\/?#].*)?$/i.test(s))) {
+      e.preventDefault();
+      location.href = scheme ? s : 'https://' + s;
+    }
+  });
+
+  measure();
+})();
+</script>
 </body>
 </html>

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item><shape android:shape="rectangle"><solid android:color="#FF160B22" /></shape></item>
-    <item android:gravity="top" android:height="1dp"><shape android:shape="rectangle"><solid android:color="#553D2452" /></shape></item>
-</layer-list>
+<!-- Плавающая полупрозрачная панель телефона -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#E61D1430" />
+    <stroke android:width="1dp" android:color="#24FFFFFF" />
+    <corners android:radius="27dp" />
+</shape>

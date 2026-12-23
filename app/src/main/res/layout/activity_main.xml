@@ -1,85 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Отступы под системные полосы и клавиатуру расставляет MainActivity.layoutUi() -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@android:color/black">
+    android:background="@color/base">
 
-    <LinearLayout
+    <org.mozilla.geckoview.GeckoView
+        android:id="@+id/gecko_view"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical">
-
-        <org.mozilla.geckoview.GeckoView
-            android:id="@+id/gecko_view"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-
-        <!-- Панель для телефона (на ТВ скрыта): домой, адрес/поиск, обновить/стоп, меню -->
-        <LinearLayout
-            android:id="@+id/mobile_bar"
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:background="@drawable/mobile_bar_bg"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="4dp"
-            android:visibility="gone">
-
-            <ImageButton
-                android:id="@+id/btn_home"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Домой"
-                android:src="@drawable/ic_home" />
-
-            <EditText
-                android:id="@+id/address_bar"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/address_bg"
-                android:hint="Поиск или адрес"
-                android:imeOptions="actionGo|flagNoExtractUi"
-                android:importantForAutofill="no"
-                android:inputType="textUri"
-                android:paddingHorizontal="16dp"
-                android:singleLine="true"
-                android:textColor="#FFF4EEF6"
-                android:textColorHint="#FF8A7398"
-                android:textCursorDrawable="@null"
-                android:textSize="15sp" />
-
-            <ImageButton
-                android:id="@+id/btn_reload"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Обновить"
-                android:src="@drawable/ic_reload" />
-
-            <ImageButton
-                android:id="@+id/btn_menu"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Меню"
-                android:src="@drawable/ic_more" />
-        </LinearLayout>
-    </LinearLayout>
+        android:layout_height="match_parent" />
 
     <ProgressBar
         android:id="@+id/progress"
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
-        android:layout_height="6dp"
+        android:layout_height="3dp"
         android:layout_gravity="top"
-        android:progressTint="#FFFF3EA5"
-        android:progressBackgroundTint="#33FFFFFF"
         android:indeterminate="false"
         android:max="100"
+        android:minHeight="0dp"
+        android:padding="0dp"
+        android:progressDrawable="@drawable/progress_line"
         android:visibility="gone" />
 
     <TextView
@@ -87,15 +29,13 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_margin="14dp"
-        android:alpha="0.85"
+        android:layout_margin="16dp"
         android:background="@drawable/vpn_badge_bg"
         android:paddingHorizontal="10dp"
         android:paddingVertical="3dp"
         android:text="VPN"
-        android:textColor="#FF160B22"
+        android:textColor="#FFFFB3DD"
         android:textSize="12sp"
-        android:textStyle="bold"
         android:visibility="gone" />
 
     <TextView
@@ -103,15 +43,15 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
-        android:layout_margin="24dp"
+        android:layout_margin="20dp"
         android:background="@drawable/status_bg"
-        android:maxWidth="640dp"
+        android:ellipsize="middle"
+        android:maxWidth="560dp"
         android:paddingHorizontal="16dp"
         android:paddingVertical="8dp"
         android:singleLine="true"
-        android:ellipsize="middle"
-        android:textColor="#FFF4EEF6"
-        android:textSize="16sp"
+        android:textColor="#D9FFFFFF"
+        android:textSize="14sp"
         android:visibility="gone" />
 
     <TextView
@@ -119,13 +59,72 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
-        android:layout_margin="24dp"
+        android:layout_margin="20dp"
         android:background="@drawable/status_bg"
         android:paddingHorizontal="16dp"
         android:paddingVertical="8dp"
-        android:textColor="#FFF4EEF6"
-        android:textSize="16sp"
+        android:textColor="#D9FFFFFF"
+        android:textSize="14sp"
         android:visibility="gone" />
+
+    <!-- Плавающая панель телефона (на ТВ скрыта): домой, адрес/поиск, обновить/стоп, меню -->
+    <LinearLayout
+        android:id="@+id/mobile_bar"
+        android:layout_width="match_parent"
+        android:layout_height="54dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:background="@drawable/mobile_bar_bg"
+        android:clickable="true"
+        android:focusable="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="4dp"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/btn_home"
+            style="@style/BarButton"
+            android:contentDescription="Домой"
+            android:src="@drawable/ic_home" />
+
+        <EditText
+            android:id="@+id/address_bar"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@null"
+            android:gravity="center"
+            android:hint="Поиск или адрес"
+            android:imeOptions="actionGo|flagNoExtractUi"
+            android:importantForAutofill="no"
+            android:inputType="textUri"
+            android:paddingHorizontal="8dp"
+            android:singleLine="true"
+            android:textColor="#EBFFFFFF"
+            android:textColorHint="#80FFFFFF"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/bar_vpn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="VPN"
+            android:textColor="#FFFF9BD3"
+            android:textSize="11sp"
+            android:visibility="gone" />
+
+        <ImageButton
+            android:id="@+id/btn_reload"
+            style="@style/BarButton"
+            android:contentDescription="Обновить"
+            android:src="@drawable/ic_reload" />
+
+        <ImageButton
+            android:id="@+id/btn_menu"
+            style="@style/BarButton"
+            android:contentDescription="Меню"
+            android:src="@drawable/ic_more" />
+    </LinearLayout>
 
     <uz.bek.browser.CursorView
         android:id="@+id/cursor_view"

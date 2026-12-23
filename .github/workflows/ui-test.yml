@@ -1,0 +1,93 @@
+name: UI screenshots (emulator)
+
+# Снимки интерфейса на эмуляторе Android (телефон и ТВ-режим). Релиз не создаёт. Запуск: пуш в ветку ui-* или вручную.
+# Снимки кладёт в ветки ui-shots-34 и ui-shots-29.
+on:
+  push:
+    branches: ['ui-*', '!ui-shots*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # 34 — телефон и ТВ; 29 — ТВ на старом Android, где отступы клавиатуры считаются иначе
+        api: [34, 29]
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+
+      - name: Resolve latest stable GeckoView
+        id: gecko
+        run: |
+          set -euo pipefail
+          META=$(curl -fsSL https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml)
+          V=$(echo "$META" | grep -oP '(?<=<release>)[^<]+' | head -1)
+          if [ -z "$V" ]; then V=$(echo "$META" | grep -oP '(?<=<latest>)[^<]+' | head -1); fi
+          test -n "$V"
+          echo "GeckoView $V"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch uBlock Origin (Firefox build)
+        id: ubo
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ubo"
+          gh release download --repo gorhill/uBlock --pattern '*firefox*.xpi' --dir "$RUNNER_TEMP/ubo"
+          ls -la "$RUNNER_TEMP/ubo"
+          XPI=$(ls "$RUNNER_TEMP"/ubo/*firefox.signed.xpi 2>/dev/null | head -1 || true)
+          if [ -z "$XPI" ]; then XPI=$(ls "$RUNNER_TEMP"/ubo/*.xpi | head -1); fi
+          # Подписанный Mozilla XPI ставим как обычное расширение (как в Firefox для Android)
+          DEST=app/src/main/assets/extensions
+          rm -rf "$DEST" && mkdir -p "$DEST"
+          cp "$XPI" "$DEST/ublock.xpi"
+          UV=$(unzip -p "$DEST/ublock.xpi" manifest.json | python3 -c "import json,sys;print(json.load(sys.stdin)['version'])")
+          test -n "$UV"
+          printf '%s' "$UV" > "$DEST/ublock.version"
+          echo "uBlock Origin $UV from $(basename "$XPI")"
+          echo "version=$UV" >> "$GITHUB_OUTPUT"
+
+      - name: Build for emulator
+        run: >
+          gradle --no-daemon --stacktrace :app:assembleRelease
+          -PgeckoviewVersion=${{ steps.gecko.outputs.version }}
+          -PversionCode=9999 -PtestAbi=x86_64
+
+      - name: Prepare host
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 4096
+          script: API=${{ matrix.api }} bash scripts/ui_test/run.sh
+
+      - name: Publish shots
+        if: always()
+        run: |
+          cd shots
+          git init -q -b ui-shots-${{ matrix.api }} .
+          git config user.name ci && git config user.email ci@users.noreply.github.com
+          git add -A && git commit -qm "Снимки ${GITHUB_SHA::7} [skip ci]"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ui-shots-${{ matrix.api }}

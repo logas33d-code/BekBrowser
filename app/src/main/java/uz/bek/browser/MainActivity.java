@@ -8,6 +8,9 @@ import android.content.ClipboardManager;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.animation.ValueAnimator;
+import android.graphics.Insets;
+import android.graphics.Rect;
 import android.os.Build;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -17,11 +20,13 @@ import android.view.WindowInsetsController;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.view.animation.DecelerateInterpolator;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.speech.RecognizerIntent;
 import android.text.InputType;
 import android.util.Log;
@@ -72,7 +77,9 @@ public class MainActivity extends Activity {
     private static final int UBO_SETUP_VERSION = 1;
     /** Режим управления: "tv" (пульт, курсор) или "phone" (сенсор, нижняя панель). Запоминается по тому, чем реально управляют. */
     private static final String PREF_UI = "ui_mode";
-    private static final int BAR_COLOR = 0xFF160B22;
+    /** Высота панели телефона и зазор вокруг неё, dp (см. mobile_bar в разметке). */
+    private static final int BAR_DP = 54;
+    private static final int BAR_GAP_DP = 8;
 
     /** Один движок на весь процесс. */
     private static GeckoRuntime sRuntime;
@@ -111,6 +118,31 @@ public class MainActivity extends Activity {
     private EditText addressBar;
     private ImageButton reloadBtn;
     private TextView updateStatus;
+    private View root;
+    /** Системные полосы и вырез камеры, px. */
+    private int insetLeft;
+    private int insetTop;
+    private int insetRight;
+    private int insetBottom;
+    /** Сколько снизу закрыла экранная клавиатура, px (0 — закрыта). */
+    private int imeBottom;
+    /** Панель спрятана, потому что страницу листают вниз. */
+    private boolean barAway;
+    /** Сдвиг панели по вертикали: 0 — на месте, вниз — спрятана, вверх — над клавиатурой. */
+    private float barShift;
+    private float barTarget;
+    private ValueAnimator barAnim;
+    private int toolbarMax = -1;
+    private long barHiddenAt;
+    /** Сколько снизу убрано у страницы под клавиатуру, px. */
+    private int pageCovered;
+    private final Runnable restorePage = () -> {
+        pageCovered = 0;
+        layoutUi();
+    };
+    private boolean dragOnPage;
+    private float dragX;
+    private float dragY;
     /** Нажатие пульта, которое переключило режим: его «отпускание» не обрабатываем. */
     private int swallowKeyUp;
 
@@ -135,6 +167,7 @@ public class MainActivity extends Activity {
         addressBar = findViewById(R.id.address_bar);
         reloadBtn = findViewById(R.id.btn_reload);
         updateStatus = findViewById(R.id.update_status);
+        root = findViewById(R.id.root);
         tvMode = detectTvMode();
 
         ensureRuntime();
@@ -146,6 +179,7 @@ public class MainActivity extends Activity {
         updater = new Updater(this, updateStatus);
         phoneInput = new PhoneInput(this, this::onPhoneText);
         setupMobileBar();
+        setupInsets();
         applyUiMode();
 
         String start = urlFromIntent(getIntent());
@@ -215,7 +249,7 @@ public class MainActivity extends Activity {
                 if (isFinishing()) {
                     return;
                 }
-                new AlertDialog.Builder(MainActivity.this, R.style.BekDialog)
+                new Glass.Builder(MainActivity.this)
                         .setTitle("Блокировщик рекламы не загрузился")
                         .setMessage(details)
                         .setPositiveButton(android.R.string.ok, null)
@@ -296,6 +330,7 @@ public class MainActivity extends Activity {
                     currentUrl = url;
                     updateAddressBar();
                 }
+                setBarAway(false);
                 setLoading(true, hostOf(url), 5);
             }
 
@@ -313,7 +348,18 @@ public class MainActivity extends Activity {
                 setLoading(false, null, 100);
             }
         });
+        s.setScrollDelegate(new GeckoSession.ScrollDelegate() {
+            @Override
+            public void onScrollChanged(GeckoSession session, int scrollX, int scrollY) {
+                onPageScrolled(scrollY);
+            }
+        });
         s.setContentDelegate(new GeckoSession.ContentDelegate() {
+            @Override
+            public void onShowDynamicToolbar(GeckoSession session) {
+                setBarAway(false);
+            }
+
             @Override
             public void onPointerIconChange(GeckoSession session, PointerIcon icon) {
                 // Страница показывает «руку» над ссылками и кнопками — подсвечиваем наш курсор
@@ -368,6 +414,8 @@ public class MainActivity extends Activity {
             session = createSession();
             geckoView.setSession(session);
             cursor.setSession(session);
+            toolbarMax = -1; // новой вкладке движка размеры панели нужно сообщить заново
+            layoutUi();
             load(currentUrl);
         });
     }
@@ -388,6 +436,10 @@ public class MainActivity extends Activity {
             reloadBtn.setImageResource(on ? R.drawable.ic_stop : R.drawable.ic_reload);
             reloadBtn.setContentDescription(on ? "Остановить" : "Обновить");
         }
+        if (on) {
+            loadingHost = host != null ? host : "";
+        }
+        updateAddressBar();
         if (!on) {
             if (progress.getVisibility() == View.VISIBLE) {
                 progress.setProgress(100, true);
@@ -396,7 +448,6 @@ public class MainActivity extends Activity {
             fadeOut(loadStatus, 200);
             return;
         }
-        loadingHost = host != null ? host : "";
         int value = Math.max(percent, 3);
         if (!wasLoading || value < loadPercent) {
             progress.setProgress(value, false);
@@ -405,11 +456,10 @@ public class MainActivity extends Activity {
         }
         loadPercent = value;
         fadeIn(progress, 120, 0f);
-        if (loadingHost.isEmpty()) {
-            fadeOut(loadStatus, 200);
+        if (loadingHost.isEmpty() || !tvMode) {
+            fadeOut(loadStatus, 200); // на телефоне сайт виден в адресной строке
         } else {
-            loadStatus.setText("Загрузка: " + loadingHost + "… " + loadPercent + "%"
-                    + (tvMode ? "  ·  «Назад» — отменить" : ""));
+            loadStatus.setText(loadingHost + "  " + loadPercent + "%  ·  «Назад» — отменить");
             fadeIn(loadStatus, 180, 12f);
         }
     }
@@ -561,9 +611,25 @@ public class MainActivity extends Activity {
     private void applyUiMode() {
         Window w = getWindow();
         View cursorView = findViewById(R.id.cursor_view);
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        // Окно во весь экран, отступы расставляем сами (layoutUi): страница видна под панелью и полосой жестов,
+        // а клавиатура поджимает только то, что закрыла
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            w.setAttributes(lp);
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            w.setNavigationBarContrastEnforced(false);
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+        }
+        // STATE_UNCHANGED: с STATE_HIDDEN система закрывала клавиатуру при первом нажатии на поле после открытия ссылки
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED);
         if (tvMode) {
             w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
             clearAddressFocus();
             mobileBar.setVisibility(View.GONE);
@@ -571,61 +637,232 @@ public class MainActivity extends Activity {
             cursor.onUserActivity();
         } else {
             w.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-            w.setStatusBarColor(BAR_COLOR);
-            w.setNavigationBarColor(BAR_COLOR);
-            // Клавиатура поджимает страницу и панель, а не закрывает поле ввода
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
             if (!fullscreen) {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
                 mobileBar.setVisibility(View.VISIBLE);
             }
             cursor.releaseAll();
             cursorView.setVisibility(View.GONE);
+            loadStatus.setVisibility(View.GONE);
         }
-        float dp = getResources().getDisplayMetrics().density;
-        loadStatus.setTextSize(tvMode ? 16 : 13);
-        updateStatus.setTextSize(tvMode ? 16 : 13);
-        updateStatusMargins();
+        updateVpnBadge(null);
         updateAddressBar();
-        // Значок VPN на телефоне скромнее
-        View badge = findViewById(R.id.vpn_badge);
-        FrameLayout.LayoutParams bl = (FrameLayout.LayoutParams) badge.getLayoutParams();
-        bl.setMargins(0, (int) ((tvMode ? 14 : 8) * dp), (int) ((tvMode ? 14 : 8) * dp), 0);
-        badge.setLayoutParams(bl);
+        layoutUi();
     }
 
-    /** Подписи «Загрузка…» и «Обновление…» — над нижней панелью телефона. */
-    private void updateStatusMargins() {
-        float dp = getResources().getDisplayMetrics().density;
-        int side = (int) ((tvMode ? 24 : 10) * dp);
-        int bottom = side + (tvMode || fullscreen ? 0 : (int) (56 * dp));
-        for (View v : new View[]{loadStatus, updateStatus}) {
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
-            lp.setMargins(side, side, side, bottom);
+    // ---------------------------------------------------------------- отступы, клавиатура, панель
+
+    private void setupInsets() {
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                insetLeft = bars.left;
+                insetTop = bars.top;
+                insetRight = bars.right;
+                insetBottom = bars.bottom;
+                boolean shown = insets.isVisible(WindowInsets.Type.ime());
+                int ime = shown ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
+                if (shown && tvMode && ime < Glass.dp(this, 60)) {
+                    // Клавиатура есть, а свою высоту не сообщила: на ТВ она занимает нижнюю половину экрана
+                    ime = root.getHeight() / 2;
+                }
+                imeBottom = ime;
+                layoutUi();
+            }
+            return insets;
+        });
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol || b - t != ob - ot) {
+                root.post(() -> {
+                    layoutUi();
+                    cursor.recenterIfUnused();
+                });
+            }
+        });
+        if (Build.VERSION.SDK_INT < 30) {
+            // Старый Android: клавиатуру в полноэкранном окне видно только по «видимой части» экрана
+            root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+                Rect visible = new Rect();
+                root.getWindowVisibleDisplayFrame(visible);
+                int[] at = new int[2];
+                root.getLocationOnScreen(at);
+                int hidden = at[1] + root.getHeight() - visible.bottom;
+                int ime = hidden > root.getHeight() * 0.15f ? hidden : 0;
+                if (ime != imeBottom) {
+                    imeBottom = ime;
+                    layoutUi();
+                }
+            });
+        }
+    }
+
+    /** Расставляет страницу, панель и подписи с учётом системных полос и клавиатуры. */
+    private void layoutUi() {
+        if (root == null || cursor == null) {
+            return;
+        }
+        boolean phoneUi = !tvMode && !fullscreen;
+        int left = phoneUi ? insetLeft : 0;
+        int top = phoneUi ? insetTop : 0;
+        int right = phoneUi ? insetRight : 0;
+        int bottom = phoneUi ? insetBottom : 0;
+        int gap = Glass.dp(this, BAR_GAP_DP);
+        int bar = Glass.dp(this, BAR_DP);
+
+        // Страница кончается над клавиатурой — тогда движок сам показывает поле, в которое пишут.
+        // Пишем в адресной строке панели — страницу не трогаем.
+        int covered = addressBar.hasFocus() ? 0 : imeBottom;
+        if (covered == 0 && pageCovered > 0) {
+            // Клавиатуру закрыли. Для движка размер страницы при этом не меняется, и открывшуюся часть он
+            // оставляет пустой до первой прокрутки. Возвращаем высоту в два шага — тогда он рисует её сразу
+            covered = 1;
+            root.removeCallbacks(restorePage);
+            root.postDelayed(restorePage, 120);
+        }
+        if (covered != 1) {
+            pageCovered = covered;
+        }
+        setMargins(geckoView, left, top, right, covered);
+        setMargins(progress, left, top, right, 0);
+
+        int side = Glass.dp(this, tvMode ? 20 : 12);
+        int above = phoneUi ? bottom + bar + 2 * gap : side;
+        setMargins(loadStatus, left + side, 0, right + side, above + (tvMode ? imeBottom : 0));
+        setMargins(updateStatus, left + side, 0, right + side, above + (tvMode ? imeBottom : 0));
+
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mobileBar.getLayoutParams();
+        int free = root.getWidth() - left - right;
+        int width = free > 0 ? Math.min(free - 2 * gap, Glass.dp(this, 560)) : lp.width;
+        if (lp.width != width || lp.bottomMargin != bottom + gap || lp.leftMargin != left || lp.rightMargin != right) {
+            lp.width = width;
+            lp.setMargins(left, 0, right, bottom + gap);
+            mobileBar.setLayoutParams(lp);
+        }
+
+        // Движку: снизу до toolbarMax пикселей может закрывать панель — нижние блоки сайтов встанут над ней
+        int max = phoneUi ? bar + 2 * gap + bottom : 0;
+        if (max != toolbarMax) {
+            toolbarMax = max;
+            geckoView.setDynamicToolbarMaxHeight(max);
+        }
+        updateBar();
+    }
+
+    private static void setMargins(View v, int left, int top, int right, int bottom) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+        if (lp.leftMargin != left || lp.topMargin != top || lp.rightMargin != right || lp.bottomMargin != bottom) {
+            lp.setMargins(left, top, right, bottom);
             v.setLayoutParams(lp);
         }
     }
 
+    /** Вернулись к началу страницы — панель возвращается. Прячет её только палец (trackDrag), а не сам сайт. */
+    private void onPageScrolled(int y) {
+        // Сразу после скрытия панели страница становится выше и сама чуть сдвигается — это не жест
+        if (!tvMode && y <= 0 && SystemClock.uptimeMillis() - barHiddenAt > 600) {
+            setBarAway(false);
+        }
+    }
+
+    /**
+     * Листают вниз — панель уезжает, вверх — возвращается. Смотрим на палец, а не на прокрутку: короткую страницу,
+     * которой мешает только сама панель, движок не прокручивает, и её нижний край остался бы под панелью.
+     */
+    private void trackDrag(MotionEvent ev) {
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                dragX = ev.getX();
+                dragY = ev.getY();
+                dragOnPage = !addressBar.hasFocus() && !fullscreen
+                        && (barAway || ev.getY() < mobileBar.getY());
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                dragOnPage = false; // масштаб двумя пальцами
+                break;
+            case MotionEvent.ACTION_MOVE:
+                float dx = ev.getX() - dragX;
+                float dy = ev.getY() - dragY;
+                if (!dragOnPage || Math.hypot(dx, dy) < Glass.dp(this, 28)) {
+                    break;
+                }
+                if (Math.abs(dy) > Math.abs(dx) * 1.5f) {
+                    setBarAway(dy < 0);
+                }
+                dragX = ev.getX();
+                dragY = ev.getY();
+                break;
+            default:
+                break;
+        }
+    }
+
+    private boolean isHome() {
+        return currentUrl != null && currentUrl.startsWith(HOME_URL);
+    }
+
+    private void setBarAway(boolean away) {
+        if (away && isHome()) {
+            return; // домашняя не прокручивается
+        }
+        if (barAway != away) {
+            barAway = away;
+            barHiddenAt = away ? SystemClock.uptimeMillis() : 0;
+            updateBar();
+        }
+    }
+
+    /** Плавно ставит панель туда, где ей сейчас место: внизу, над клавиатурой или за краем экрана. */
+    private void updateBar() {
+        if (tvMode || fullscreen) {
+            if (barAnim != null) {
+                barAnim.cancel();
+            }
+            barTarget = 0;
+            moveBar(0);
+            return;
+        }
+        boolean editing = addressBar.hasFocus();
+        boolean hide = !editing && (barAway || imeBottom > 0);
+        float target = hide ? toolbarMax : editing ? -Math.max(0, imeBottom - insetBottom) : 0;
+        if (target == barTarget) {
+            if (barAnim == null || !barAnim.isRunning()) {
+                moveBar(target);
+            }
+            return;
+        }
+        barTarget = target;
+        if (barAnim != null) {
+            barAnim.cancel();
+        }
+        barAnim = ValueAnimator.ofFloat(barShift, target);
+        barAnim.setDuration(260);
+        barAnim.setInterpolator(new DecelerateInterpolator(1.8f));
+        barAnim.addUpdateListener(a -> moveBar((float) a.getAnimatedValue()));
+        barAnim.start();
+    }
+
+    private void moveBar(float shift) {
+        barShift = shift;
+        mobileBar.setTranslationY(shift);
+        // 0 — панель видна целиком, −max — её нет: движок двигает прижатые к низу блоки сайта вслед за ней.
+        // Полосу жестов оставляем свободной, пока нет клавиатуры.
+        int max = Math.max(0, toolbarMax);
+        float gone = max == 0 ? 0 : Math.max(0f, Math.min(1f, shift / max));
+        int keep = imeBottom > 0 ? 0 : insetBottom;
+        geckoView.setVerticalClipping(-Math.round(gone * Math.max(0, max - keep)));
+    }
+
     /** Видео на весь экран: прячем панель и системные полосы, поворачиваем в альбомную. */
     private void applyPhoneFullscreen(boolean fs) {
-        Window w = getWindow();
         mobileBar.setVisibility(fs ? View.GONE : View.VISIBLE);
         if (fs) {
             clearAddressFocus();
         }
-        if (Build.VERSION.SDK_INT >= 28) {
-            WindowManager.LayoutParams lp = w.getAttributes();
-            lp.layoutInDisplayCutoutMode = fs
-                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
-            w.setAttributes(lp);
-        }
+        barAway = false;
         setSystemBarsHidden(fs);
         setRequestedOrientation(fs ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-        updateStatusMargins();
+        layoutUi();
     }
 
     @SuppressWarnings("deprecation")
@@ -670,6 +907,9 @@ public class MainActivity extends Activity {
             showMenu();
         });
         addressBar.setOnFocusChangeListener((v, hasFocus) -> {
+            addressBar.setGravity(hasFocus ? Gravity.CENTER_VERTICAL | Gravity.START : Gravity.CENTER);
+            findViewById(R.id.bar_vpn).setVisibility(!hasFocus && sVpnActive ? View.VISIBLE : View.GONE);
+            layoutUi();
             if (hasFocus) {
                 // Для правки — полный адрес, сразу выделенный: можно просто начать печатать новый
                 addressBar.setText(isWebUrl(currentUrl) ? currentUrl : "");
@@ -715,14 +955,18 @@ public class MainActivity extends Activity {
             return;
         }
         String text = "";
-        if (isWebUrl(currentUrl)) {
+        if (loading && !loadingHost.isEmpty()) {
+            text = loadingHost.startsWith("www.") ? loadingHost.substring(4) : loadingHost;
+        } else if (isWebUrl(currentUrl)) {
             String h = hostOf(currentUrl);
             text = h.startsWith("www.") ? h.substring(4) : h;
             if (text.isEmpty()) {
                 text = currentUrl;
             }
         }
-        addressBar.setText(text);
+        if (!text.contentEquals(addressBar.getText())) {
+            addressBar.setText(text);
+        }
     }
 
     private static boolean isWebUrl(String url) {
@@ -737,43 +981,21 @@ public class MainActivity extends Activity {
         if (link == null && img == null) {
             return;
         }
-        final ArrayList<String> items = new ArrayList<>();
-        final ArrayList<Runnable> actions = new ArrayList<>();
+        MenuPanel m = new MenuPanel(this, false);
         if (link != null) {
-            items.add("Открыть");
-            actions.add(() -> load(link));
-            items.add("Копировать ссылку");
-            actions.add(() -> copyText(link));
-            items.add("Поделиться ссылкой");
-            actions.add(() -> shareText(link));
+            m.row(R.drawable.ic_forward, "Открыть", null, false, () -> load(link));
+            m.row(R.drawable.ic_copy, "Копировать ссылку", null, false, () -> copyText(link));
+            m.row(R.drawable.ic_share, "Поделиться ссылкой", null, false, () -> shareText(link));
             if (el.linkText != null && !el.linkText.trim().isEmpty()) {
                 final String t = el.linkText.trim();
-                items.add("Копировать текст ссылки");
-                actions.add(() -> copyText(t));
+                m.row(R.drawable.ic_text, "Копировать текст ссылки", null, false, () -> copyText(t));
             }
         }
         if (img != null) {
-            items.add("Открыть картинку");
-            actions.add(() -> load(img));
-            items.add("Копировать адрес картинки");
-            actions.add(() -> copyText(img));
+            m.row(R.drawable.ic_image, "Открыть картинку", null, false, () -> load(img));
+            m.row(R.drawable.ic_copy, "Копировать адрес картинки", null, false, () -> copyText(img));
         }
-        String title = link != null ? link : img;
-        if (title.length() > 90) {
-            title = title.substring(0, 90) + "…";
-        }
-        TextView head = new TextView(new ContextThemeWrapper(this, R.style.BekDialog));
-        float dp = getResources().getDisplayMetrics().density;
-        head.setText(title);
-        head.setTextSize(13);
-        head.setAlpha(0.75f);
-        head.setMaxLines(2);
-        head.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        head.setPadding((int) (24 * dp), (int) (18 * dp), (int) (24 * dp), (int) (6 * dp));
-        new AlertDialog.Builder(this, R.style.BekDialog)
-                .setCustomTitle(head)
-                .setItems(items.toArray(new String[0]), (d, which) -> actions.get(which).run())
-                .show();
+        m.show(link != null ? link : img);
     }
 
     private void copyText(String text) {
@@ -825,6 +1047,13 @@ public class MainActivity extends Activity {
                 return true;
             }
             return super.dispatchKeyEvent(e);
+        }
+        // «Назад» с виртуального пульта (HDMI-CEC, приложение на телефоне) — такое же «Назад», а не выход
+        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK && e.getDeviceId() == KeyCharacterMap.VIRTUAL_KEYBOARD) {
+            if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) {
+                onBackShort();
+            }
+            return true;
         }
         // Клавиши от экранной клавиатуры (Enter, стрелки) отдаём странице как есть
         if ((e.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) != 0
@@ -932,6 +1161,9 @@ public class MainActivity extends Activity {
                 && ev.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
             switchUiMode(false);
         }
+        if (!tvMode) {
+            trackDrag(ev);
+        }
         return super.dispatchTouchEvent(ev);
     }
 
@@ -972,52 +1204,41 @@ public class MainActivity extends Activity {
     private void showMenu() {
         cursor.releaseAll();
         final boolean desktop = desktopMode();
-        final ArrayList<String> items = new ArrayList<>();
-        final ArrayList<Runnable> actions = new ArrayList<>();
+        final MenuPanel m = new MenuPanel(this, tvMode);
 
-        final boolean web = isWebUrl(currentUrl);
         if (tvMode) {
-            items.add("Адрес или поиск");
-            actions.add(this::showAddressDialog);
-            items.add("Ввод с телефона (QR-код)");
-            actions.add(this::showPhoneInput);
-        }
-        items.add("Голосовой поиск");
-        actions.add(this::startVoiceSearch);
-        if (tvMode) {
-            items.add("Домой");
-            actions.add(() -> load(homeUrl()));
-            items.add("Обновить");
-            actions.add(() -> session.reload());
+            m.quick(R.drawable.ic_search, "Адрес", this::showAddressDialog);
+            m.quick(R.drawable.ic_qr, "С телефона", this::showPhoneInput);
+            m.quick(R.drawable.ic_mic, "Голос", this::startVoiceSearch);
+            m.quick(R.drawable.ic_home, "Домой", () -> load(homeUrl()));
+            m.quick(R.drawable.ic_reload, "Обновить", () -> session.reload());
+        } else {
+            if (isWebUrl(currentUrl)) {
+                final String url = currentUrl;
+                m.quick(R.drawable.ic_mic, "Голос", this::startVoiceSearch);
+                m.quick(R.drawable.ic_share, "Поделиться", () -> shareText(url));
+                m.quick(R.drawable.ic_copy, "Копировать", () -> copyText(url));
+            }
         }
         if (canGoForward) {
-            items.add("Вперёд");
-            actions.add(() -> session.goForward());
+            if (m.hasQuick()) {
+                m.quick(R.drawable.ic_forward, "Вперёд", () -> session.goForward());
+            } else {
+                m.row(R.drawable.ic_forward, "Вперёд", null, false, () -> session.goForward());
+            }
         }
-        if (!tvMode && web) {
-            final String url = currentUrl;
-            items.add("Поделиться ссылкой");
-            actions.add(() -> shareText(url));
-            items.add("Копировать ссылку");
-            actions.add(() -> copyText(url));
+        if (!m.hasQuick()) {
+            m.row(R.drawable.ic_mic, "Голосовой поиск", null, false, this::startVoiceSearch);
         }
-        items.add(desktop ? "Версия сайтов: ПК (переключить на мобильную)"
-                : "Версия сайтов: мобильная (переключить на ПК)");
-        actions.add(() -> setDesktopMode(!desktop));
-        items.add(sVpnActive ? (sVpnConnecting ? "VPN: подключается — выключить" : "VPN (Cloudflare WARP): включён — выключить")
-                : "VPN (Cloudflare WARP): выключен — включить");
-        actions.add(this::toggleVpn);
-        items.add("Настройки блокировщика рекламы");
-        actions.add(this::openAdBlockerSettings);
-        items.add("Проверить обновления");
-        actions.add(() -> updater.check(true));
-        items.add("Выход");
-        actions.add(this::exitApp);
 
-        new AlertDialog.Builder(this, R.style.BekDialog)
-                .setTitle("BekBrowser " + Updater.currentVersionName(this))
-                .setItems(items.toArray(new String[0]), (d, which) -> actions.get(which).run())
-                .show();
+        m.row(R.drawable.ic_lock, "VPN", !sVpnActive ? "Выключен" : sVpnConnecting ? "Подключается…" : "Включён",
+                sVpnActive, this::toggleVpn);
+        m.row(desktop ? R.drawable.ic_screen : R.drawable.ic_phone, "Вид сайтов", desktop ? "Как на ПК" : "Мобильный",
+                false, () -> setDesktopMode(!desktop));
+        m.row(R.drawable.ic_shield, "Блокировка рекламы", null, false, this::openAdBlockerSettings);
+        m.row(R.drawable.ic_update, "Проверить обновления", null, false, () -> updater.check(true));
+        m.row(R.drawable.ic_power, "Выход", null, false, this::exitApp);
+        m.show("BekBrowser " + Updater.currentVersionName(this));
     }
 
     // ---------------------------------------------------------------- VPN
@@ -1039,7 +1260,7 @@ public class MainActivity extends Activity {
             enableVpn();
             return;
         }
-        new AlertDialog.Builder(this, R.style.BekDialog)
+        new Glass.Builder(this)
                 .setTitle("Бесплатный VPN — Cloudflare WARP")
                 .setMessage("Через VPN пойдёт только трафик браузера: другие приложения "
                         + (tvMode ? "на ТВ" : "на телефоне") + " не затронет. "
@@ -1119,7 +1340,7 @@ public class MainActivity extends Activity {
         if (isFinishing() || isDestroyed()) {
             return;
         }
-        new AlertDialog.Builder(this, R.style.BekDialog)
+        new Glass.Builder(this)
                 .setTitle("VPN не подключился и выключен")
                 .setMessage(message)
                 .setPositiveButton("Ещё раз", (d, w) -> enableVpn())
@@ -1157,8 +1378,12 @@ public class MainActivity extends Activity {
     /** Значок справа вверху: «VPN» — работает, «VPN…» — подключается. */
     private void updateVpnBadge(String detail) {
         TextView badge = findViewById(R.id.vpn_badge);
-        badge.setVisibility(sVpnActive ? View.VISIBLE : View.GONE);
+        badge.setVisibility(sVpnActive && tvMode ? View.VISIBLE : View.GONE);
         badge.setText(!sVpnConnecting ? "VPN" : detail != null ? "VPN… " + detail : "VPN…");
+        // На телефоне — маленькая подпись в панели, чтобы не закрывать страницу
+        TextView inBar = findViewById(R.id.bar_vpn);
+        inBar.setVisibility(sVpnActive && !addressBar.hasFocus() ? View.VISIBLE : View.GONE);
+        inBar.setText(sVpnConnecting ? "VPN…" : "VPN");
     }
 
     /** «Выход»: закрыть браузер и остановить всё, включая ядро VPN. */
@@ -1206,16 +1431,27 @@ public class MainActivity extends Activity {
         final EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        input.setImeOptions(EditorInfo.IME_ACTION_GO);
+        // Без «полноэкранного» режима клавиатуры: он закрывает окно белым полем
+        input.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                | EditorInfo.IME_FLAG_NO_FULLSCREEN);
         input.setHint("Адрес сайта или запрос");
+        input.setBackgroundResource(R.drawable.input_bg);
+        input.setTextSize(18);
+        input.setPadding(Glass.dp(this, 20), 0, Glass.dp(this, 20), 0);
         if (currentUrl != null && !currentUrl.startsWith("resource:")) {
             input.setText(currentUrl);
             input.selectAll();
         }
 
-        final AlertDialog dialog = new AlertDialog.Builder(this, R.style.BekDialog)
+        FrameLayout box = new FrameLayout(this);
+        FrameLayout.LayoutParams inputLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, Glass.dp(this, 48));
+        inputLp.setMargins(Glass.dp(this, 20), Glass.dp(this, 14), Glass.dp(this, 20), Glass.dp(this, 4));
+        box.addView(input, inputLp);
+
+        final AlertDialog dialog = new Glass.Builder(this)
                 .setTitle("Адрес или поиск")
-                .setView(input)
+                .setView(box)
                 .setPositiveButton("Открыть", (d, w) -> load(UrlUtils.toUrl(input.getText().toString())))
                 .setNeutralButton("С телефона", (d, w) -> showPhoneInput())
                 .setNegativeButton("Отмена", null)
@@ -1234,7 +1470,14 @@ public class MainActivity extends Activity {
         });
 
         if (dialog.getWindow() != null) {
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            // У верхнего края: внизу будет клавиатура
+            WindowManager.LayoutParams lp = dialog.getWindow().getAttributes();
+            lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            lp.y = Glass.dp(this, 28);
+            lp.width = Glass.width(this, 600, 20);
+            dialog.getWindow().setAttributes(lp);
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                    | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         }
         dialog.setOnShowListener(d -> input.requestFocus());
         dialog.show();
@@ -1292,7 +1535,7 @@ public class MainActivity extends Activity {
         note.setGravity(Gravity.CENTER);
         box.addView(note);
 
-        phoneDialog = new AlertDialog.Builder(this, R.style.BekDialog)
+        phoneDialog = new Glass.Builder(this)
                 .setTitle("Ввод с телефона")
                 .setView(box)
                 .setPositiveButton("Закрыть", null)

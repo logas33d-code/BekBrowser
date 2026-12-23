@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#160b22">
+<meta name="theme-color" content="#110a1f">
 <title>BekBrowser — ввод с телефона</title>
 <style>
   :root { color-scheme: dark; }
@@ -11,31 +11,33 @@
   body {
     margin: 0; min-height: 100vh; padding: 22px 18px calc(22px + env(safe-area-inset-bottom));
     font-family: system-ui, -apple-system, "Roboto", sans-serif;
-    background: radial-gradient(ellipse at top, #2a1240 0%, #0d0716 70%) fixed;
-    color: #f4eef6;
+    background:
+      radial-gradient(60% 40% at 12% 0%, rgba(255,104,186,.26), transparent 100%),
+      radial-gradient(70% 46% at 92% 10%, rgba(134,108,255,.30), transparent 100%), #110a1f;
+    background-attachment: fixed; color: rgba(255,255,255,.92);
   }
-  h1 { font-size: 22px; margin: 4px 0 4px; }
-  .sub { color: #c9b5d6; font-size: 14px; margin: 0 0 18px; line-height: 1.45; }
+  h1 { font-size: 24px; font-weight: 300; margin: 4px 0 4px; }
+  .sub { color: rgba(255,255,255,.66); font-size: 14px; margin: 0 0 18px; line-height: 1.45; }
   textarea {
     width: 100%; min-height: 120px; resize: vertical; font: inherit; font-size: 18px;
-    padding: 14px 16px; border-radius: 16px; border: 2px solid #3d2452; background: #160b22; color: #fff;
+    padding: 14px 16px; border-radius: 22px; border: 1px solid rgba(255,255,255,.11); background: rgba(255,255,255,.06); color: #fff;
     outline: none; transition: border-color .15s, box-shadow .15s;
   }
-  textarea:focus { border-color: #ff3ea5; box-shadow: 0 0 0 4px rgba(255,62,165,.18); }
+  textarea:focus { border-color: rgba(255,140,203,.55); box-shadow: 0 0 0 5px rgba(255,140,203,.09); }
   .row { display: flex; gap: 10px; margin-top: 14px; }
   button {
-    flex: 1; font: inherit; font-size: 17px; font-weight: 600; padding: 15px 10px; border-radius: 14px;
-    border: 2px solid #3d2452; background: #1f1030; color: #f4eef6; cursor: pointer;
+    flex: 1; font: inherit; font-size: 17px; font-weight: 500; padding: 15px 10px; border-radius: 28px;
+    border: 1px solid rgba(255,255,255,.10); background: rgba(255,255,255,.08); color: rgba(255,255,255,.92); cursor: pointer;
     transition: transform .12s, background .15s;
   }
   button:active { transform: scale(.97); }
-  button.primary { background: #ff3ea5; border-color: #ff3ea5; color: #160b22; }
+  button.primary { background: rgba(255,110,186,.36); border-color: rgba(255,255,255,.14); color: #fff; }
   button:disabled { opacity: .5; }
-  label { display: flex; align-items: center; gap: 10px; margin-top: 14px; color: #c9b5d6; font-size: 15px; }
-  input[type=checkbox] { width: 22px; height: 22px; accent-color: #ff3ea5; }
-  #status { margin-top: 16px; min-height: 22px; font-size: 15px; color: #c9b5d6; transition: color .2s; }
+  label { display: flex; align-items: center; gap: 10px; margin-top: 14px; color: rgba(255,255,255,.66); font-size: 15px; }
+  input[type=checkbox] { width: 22px; height: 22px; accent-color: #ff8ccb; }
+  #status { margin-top: 16px; min-height: 22px; font-size: 15px; color: rgba(255,255,255,.66); transition: color .2s; }
   #status.ok { color: #7dffb3; } #status.err { color: #ff8fa3; }
-  .hint { margin-top: 26px; font-size: 13px; color: #8a7398; line-height: 1.5; }
+  .hint { margin-top: 26px; font-size: 13px; color: rgba(255,255,255,.42); line-height: 1.5; }
 </style>
 </head>
 <body>

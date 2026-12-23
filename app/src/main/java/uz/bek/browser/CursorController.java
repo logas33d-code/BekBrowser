@@ -51,6 +51,7 @@ final class CursorController implements Choreographer.FrameCallback {
     private float x = -1;
     private float y = -1;
     private boolean running;
+    private boolean used;
     private long pressStartNanos;
     private long lastFrameNanos;
     private boolean fullscreen;
@@ -109,7 +110,16 @@ final class CursorController implements Choreographer.FrameCallback {
         view.setHot(hot);
     }
 
+    /** Размер экрана изменился, а курсор ещё не трогали — держим его в центре. */
+    void recenterIfUnused() {
+        if (!used) {
+            x = -1;
+            centerIfNeeded();
+        }
+    }
+
     void setPressed(int dir, boolean down) {
+        used = true;
         boolean wasMoving = anyPressed();
         pressed[dir] = down;
         onUserActivity();
@@ -235,6 +245,7 @@ final class CursorController implements Choreographer.FrameCallback {
      * Мышь к тому же честнее для ПК-версий сайтов и не ждёт распознавания жестов.
      */
     void click() {
+        used = true;
         onUserActivity();
         view.pulse();
         final long downTime = SystemClock.uptimeMillis();

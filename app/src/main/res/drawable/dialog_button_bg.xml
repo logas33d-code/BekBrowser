@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Кнопки в окнах: без фона, выбранная пультом — мягкая розовая «таблетка» -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="2dp" android:insetTop="5dp" android:insetRight="2dp" android:insetBottom="5dp">
+    <ripple android:color="#33FFFFFF">
+        <item android:id="@android:id/mask">
+            <shape><solid android:color="#FFFFFFFF" /><corners android:radius="20dp" /></shape>
+        </item>
+        <item>
+            <selector>
+                <item android:state_focused="true">
+                    <shape><solid android:color="#4DFF7CC4" /><corners android:radius="20dp" /></shape>
+                </item>
+                <item><shape><solid android:color="#00000000" /></shape></item>
+            </selector>
+        </item>
+    </ripple>
+</inset>

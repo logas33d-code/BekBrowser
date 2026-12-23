@@ -3,6 +3,7 @@ package uz.bek.browser;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.text.InputType;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 
 import org.mozilla.geckoview.GeckoResult;
@@ -26,7 +27,7 @@ final class BrowserPrompts implements GeckoSession.PromptDelegate {
     @Override
     public GeckoResult<PromptResponse> onAlertPrompt(GeckoSession session, AlertPrompt prompt) {
         final GeckoResult<PromptResponse> res = new GeckoResult<>();
-        new AlertDialog.Builder(activity, R.style.BekDialog)
+        new Glass.Builder(activity)
                 .setTitle(prompt.title)
                 .setMessage(prompt.message)
                 .setPositiveButton(android.R.string.ok, null)
@@ -39,7 +40,7 @@ final class BrowserPrompts implements GeckoSession.PromptDelegate {
     public GeckoResult<PromptResponse> onButtonPrompt(GeckoSession session, ButtonPrompt prompt) {
         final GeckoResult<PromptResponse> res = new GeckoResult<>();
         final boolean[] done = {false};
-        new AlertDialog.Builder(activity, R.style.BekDialog)
+        new Glass.Builder(activity)
                 .setTitle(prompt.title)
                 .setMessage(prompt.message)
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
@@ -65,11 +66,12 @@ final class BrowserPrompts implements GeckoSession.PromptDelegate {
         final boolean[] done = {false};
         final EditText input = new EditText(activity);
         input.setInputType(InputType.TYPE_CLASS_TEXT);
+        input.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
         input.setSingleLine(true);
         if (prompt.defaultValue != null) {
             input.setText(prompt.defaultValue);
         }
-        new AlertDialog.Builder(activity, R.style.BekDialog)
+        new Glass.Builder(activity)
                 .setTitle(prompt.title)
                 .setMessage(prompt.message)
                 .setView(input)
@@ -96,7 +98,7 @@ final class BrowserPrompts implements GeckoSession.PromptDelegate {
         flatten(prompt.choices, flat, labels, "");
         final String[] items = labels.toArray(new String[0]);
 
-        AlertDialog.Builder b = new AlertDialog.Builder(activity, R.style.BekDialog).setTitle(prompt.title);
+        AlertDialog.Builder b = new Glass.Builder(activity).setTitle(prompt.title);
 
         if (prompt.type == ChoicePrompt.Type.MULTIPLE) {
             final boolean[] checked = new boolean[flat.size()];
