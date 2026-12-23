@@ -1,0 +1,32 @@
+name: Probe WARP over 443
+on:
+  push:
+    branches: [probe-443]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: probe
+        run: |
+          mkdir -p /tmp/u /tmp/w; cd /tmp/u
+          gh release download --repo Diniboy1123/usque --pattern checksums.txt --pattern '*linux_amd64.zip' --pattern '*android_arm64.zip' --pattern '*linux_armv7.zip'
+          sha256sum -c --ignore-missing checksums.txt
+          for f in *.zip; do mkdir -p "d_$f"; unzip -oq "$f" -d "d_$f"; done
+          ls -l d_*/; file d_*/usque
+          U=$(ls -d /tmp/u/d_*linux_amd64.zip)/usque
+          $U --help; $U register --help; $U socks --help
+          cd /tmp/w; $U register --accept-tos -n BekBrowser 2>&1 | sed -E 's/(token|key|license).*/\1 …/I'
+          python3 -c "
+          import json;d=json.load(open('config.json'));print({k:(v if k.startswith('endpoint') else '(hidden)') for k,v in d.items()})"
+          t() { echo "== $*"; $U socks -b 127.0.0.1 -p 10809 "$@" >/tmp/u.log 2>&1 & P=$!; sleep 4
+            curl -sS -m 10 --socks5-hostname 127.0.0.1:10809 https://www.cloudflare.com/cdn-cgi/trace | grep -E '^(warp|colo)='
+            curl -sS -m 10 -o /dev/null -w '%{http_code} %{time_total}s\n' --socks5-hostname 127.0.0.1:10809 https://example.com/
+            curl -sS -m 40 -o /dev/null -w 'speed %{speed_download} B/s\n' --socks5-hostname 127.0.0.1:10809 'https://speed.cloudflare.com/__down?bytes=30000000'
+            grep VmRSS /proc/$P/status; ss -tunp | grep "pid=$P" | grep -v 127.0.0.1 | head -3; kill $P; wait $P 2>/dev/null; tail -5 /tmp/u.log; }
+          t; t --http2; t --http2 -s www.cloudflare.com
+          echo "== UDP blocked"; sudo iptables -A OUTPUT -p udp ! --dport 53 -j DROP; t --http2
