@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "BekBrowser: прокрутка с пульта",
-  "version": "1.0",
+  "version": "1.1",
   "description": "Листает то, что под курсором: страницу или открытое поверх неё окно",
   "browser_specific_settings": { "gecko": { "id": "page@bekbrowser.uz" } },
   "content_scripts": [
