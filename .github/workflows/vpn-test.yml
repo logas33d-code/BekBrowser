@@ -13,6 +13,11 @@ jobs:
   emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # port2408 — недоступен первый адрес; udp — сеть режет весь UDP (как у Бека на 4G): остаётся только TCP 443
+        block: [port2408, udp]
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -97,6 +102,28 @@ jobs:
           echo "config template OK"
           echo "version=$V" >> "$GITHUB_OUTPUT"
 
+      - name: Fetch usque (VPN over port 443)
+        run: |
+          set -euo pipefail
+          # Версия и контрольные суммы закреплены: сторонняя программа не должна обновляться сама собой
+          U="$RUNNER_TEMP/usque"; mkdir -p "$U"
+          for row in \
+            "arm64-v8a usque_5.0.0_android_arm64.zip de7de253e0446fd74e74f6b434db12e37ccbf72384e29a763921b228b81e9e9a" \
+            "armeabi-v7a usque_5.0.0_linux_armv7.zip dc9f9c570056410d65c0c9f613664799ed6ec32ed6460c5da039863829728380" \
+            "x86_64 usque_5.0.0_linux_amd64.zip 5a59df1db181e4bb3b8f362534c033d5a547477656c231b6bea906b01ce7be72"; do
+            set -- $row
+            gh release download v5.0.0 --repo Diniboy1123/usque --pattern "$2" --dir "$U" --clobber
+            echo "$3  $U/$2" | sha256sum -c -
+            mkdir -p "$U/$1" "app/src/main/jniLibs/$1"
+            unzip -oq "$U/$2" -d "$U/$1"
+            cp "$U/$1/usque" "app/src/main/jniLibs/$1/libusque.so"
+            mkdir -p app/src/main/assets/licenses && cp "$U/$1/LICENSE.md" app/src/main/assets/licenses/usque.txt
+          done
+          sed -e "s|__SOCKS_PORT__|10808|" -e "s|__MASQUE_PORT__|10809|" \
+              app/src/main/assets/vpn/warp-443-template.json > "$RUNNER_TEMP/sb/test443.json"
+          "$RUNNER_TEMP/sb/sing-box-host" check -c "$RUNNER_TEMP/sb/test443.json"
+          ls -la app/src/main/jniLibs/*/
+
       - name: Build for emulator
         run: >
           gradle --no-daemon --stacktrace :app:assembleRelease
@@ -108,8 +135,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sudo apt-get install -y -q tesseract-ocr >/dev/null
-          # Первый адрес в списке специально недоступен: браузер должен сам перейти к следующему
-          sudo iptables -A OUTPUT -p udp --dport 2408 -j DROP
+          if [ "${{ matrix.block }}" = udp ]; then
+            sudo iptables -A OUTPUT -p udp ! --dport 53 ! -d 127.0.0.0/8 -j DROP
+          else
+            sudo iptables -A OUTPUT -p udp --dport 2408 -j DROP
+          fi
 
       - uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -123,5 +153,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots
+          name: shots-${{ matrix.block }}
           path: shots

@@ -1,0 +1,54 @@
+{
+  "log": {
+    "level": "warn",
+    "timestamp": false
+  },
+  "dns": {
+    "servers": [
+      {
+        "type": "https",
+        "tag": "cf-doh",
+        "server": "1.1.1.1",
+        "detour": "warp"
+      }
+    ],
+    "final": "cf-doh",
+    "strategy": "prefer_ipv4"
+  },
+  "inbounds": [
+    {
+      "type": "socks",
+      "tag": "socks-in",
+      "listen": "127.0.0.1",
+      "listen_port": __SOCKS_PORT__
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "socks",
+      "tag": "warp",
+      "server": "127.0.0.1",
+      "server_port": __MASQUE_PORT__
+    },
+    {
+      "type": "direct",
+      "tag": "direct"
+    }
+  ],
+  "route": {
+    "rules": [
+      {
+        "ip_is_private": true,
+        "outbound": "direct"
+      },
+      {
+        "domain_suffix": [
+          ".uz"
+        ],
+        "outbound": "direct"
+      }
+    ],
+    "final": "warp",
+    "default_domain_resolver": "cf-doh"
+  }
+}

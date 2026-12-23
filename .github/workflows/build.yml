@@ -100,6 +100,27 @@ jobs:
           echo "config template OK"
           echo "version=$V" >> "$GITHUB_OUTPUT"
 
+      - name: Fetch usque (VPN over port 443)
+        run: |
+          set -euo pipefail
+          # Версия и контрольные суммы закреплены: сторонняя программа не должна обновляться сама собой
+          U="$RUNNER_TEMP/usque"; mkdir -p "$U"
+          for row in \
+            "arm64-v8a usque_5.0.0_android_arm64.zip de7de253e0446fd74e74f6b434db12e37ccbf72384e29a763921b228b81e9e9a" \
+            "armeabi-v7a usque_5.0.0_linux_armv7.zip dc9f9c570056410d65c0c9f613664799ed6ec32ed6460c5da039863829728380"; do
+            set -- $row
+            gh release download v5.0.0 --repo Diniboy1123/usque --pattern "$2" --dir "$U" --clobber
+            echo "$3  $U/$2" | sha256sum -c -
+            mkdir -p "$U/$1" "app/src/main/jniLibs/$1"
+            unzip -oq "$U/$2" -d "$U/$1"
+            cp "$U/$1/usque" "app/src/main/jniLibs/$1/libusque.so"
+            mkdir -p app/src/main/assets/licenses && cp "$U/$1/LICENSE.md" app/src/main/assets/licenses/usque.txt
+          done
+          sed -e "s|__SOCKS_PORT__|10808|" -e "s|__MASQUE_PORT__|10809|" \
+              app/src/main/assets/vpn/warp-443-template.json > "$RUNNER_TEMP/sb/test443.json"
+          "$RUNNER_TEMP/sb/sing-box-host" check -c "$RUNNER_TEMP/sb/test443.json"
+          ls -la app/src/main/jniLibs/*/
+
       - name: Signing key
         env:
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
