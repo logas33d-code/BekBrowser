@@ -82,6 +82,13 @@ key $DOWN 0.1; sleep 1; key $DOWN 0.1; sleep 1; shot t10_cursor; key $OK; sleep 
 key $BACK; sleep 2; shot t11b_closed
 adb shell settings put global disable_window_blurs 1; key $OK 1.0; sleep 2; shot t11c_menu_noblur; key $BACK; sleep 1
 open https://no-such-site.invalid 6; shot t12_error
+# Строка поиска должна подниматься каждый раз, и когда клавиатура открывается медленно
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 14; key $RIGHT
+for n in 1 2 3 4 5 6; do
+  [ $n -ge 4 ] && adb shell 'for i in 1 2 3 4 5 6; do timeout 5 sh -c "while :; do :; done" & done' >/dev/null 2>&1 &
+  sleep 0.5; key $OK; sleep 6; ime loop$n; shot t2${n}_loop_open; key $BACK; sleep 3; shot t2${n}_loop_shut
+  [ $n = 1 ] && key $LEFT 0.1; sleep 1
+done
 adb logcat -d -s BekBrowser AndroidRuntime | tail -40
 adb logcat -d | grep -A12 'FATAL EXCEPTION' | head -40
 exit 0
