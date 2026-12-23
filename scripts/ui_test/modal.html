@@ -1,0 +1,26 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>modal</title>
+<style>
+html,body{margin:0;font:18px sans-serif} body{background:#dde6f2;color:#223} .t p{margin:16px 24px}
+.lock{overflow:hidden}
+.wrap{position:fixed;inset:0;background:rgba(40,0,30,.85);z-index:9}
+.box{box-sizing:border-box;width:86%;margin:0 auto;background:#2a1430;color:#fff;border:2px solid #fff;padding:24px;text-align:center}
+.box p{font-size:24px;margin:26px 0} button{font-size:24px;padding:14px 40px;background:#f90;border:0}
+#log{position:fixed;left:0;top:0;z-index:99;background:#ff0;color:#000;font:bold 22px monospace;padding:4px 10px}
+</style></head><body><div class="t" id="t"></div><div id="m"></div><div id="log">-</div>
+<script>
+for(let i=1;i<60;i++)t.insertAdjacentHTML('beforeend','<p>Страница под окном, строка '+i+'</p>');
+const text='<h1>Окно подтверждения</h1>'+'<p>Длинный текст предупреждения, который не помещается на экран телевизора.</p>'.repeat(8)+'<button id="ok" onclick="m.innerHTML=\'\';document.documentElement.className=document.body.className=\'\';log.textContent=\'CLOSED\'">Подтвердить</button>';
+const kind=location.hash.slice(1), box=(c,s='')=>'<div class="'+c+'" style="'+s+'">';
+const K={
+ auto:  ()=>box('wrap')+box('box','margin-top:3%;height:86%;overflow:auto')+text,           // окно со своей прокруткой, до края не доходит
+ wrap:  ()=>box('wrap','overflow:auto')+box('box','margin:3% auto')+text,                     // прокручивается подложка
+ hidden:()=>box('wrap')+box('box','margin-top:3%;height:86%;overflow:hidden')+text,         // обрезано без прокрутки
+ tall:  ()=>box('wrap')+box('box','position:absolute;left:7%;top:3%')+text,                  // не влезло, прокрутки нет
+ frame: ()=>box('wrap')+'<iframe style="border:0;margin:3% 7%;width:86%;height:86%;background:#fff" srcdoc="'+(box('box','width:auto')+text.replace(/m\.innerHTML[^"]*/,'parent.postMessage(1,\'*\')')).replace(/"/g,'&quot;')+'"></iframe>',
+ app:   ()=>'<div style="position:absolute;inset:0;display:flex;background:#fff"><div style="width:30%;background:#cde">меню</div><div class="in" style="flex:1;overflow:auto">'+text.replace('<button','<p>Ещё строка</p>'.repeat(12)+'<button')+'</div></div>',
+ page:  ()=>'', lockonly:()=>'' };
+m.innerHTML=(K[kind]||K.page)();
+if(!['page','app'].includes(kind)||kind=='app')document.body.className='lock';
+if(kind=='page')document.body.className='';
+onmessage=e=>{if(e.data===1){m.innerHTML='';log.textContent='CLOSED'}};
+</script></body></html>

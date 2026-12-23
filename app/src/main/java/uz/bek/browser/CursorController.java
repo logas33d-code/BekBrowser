@@ -7,14 +7,11 @@ import android.view.Choreographer;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 
-import org.mozilla.geckoview.GeckoSession;
 import org.mozilla.geckoview.GeckoView;
-import org.mozilla.geckoview.PanZoomController;
-import org.mozilla.geckoview.ScreenLength;
 
 /**
  * Виртуальная мышь для пульта.
- * Стрелки двигают курсор (плавно, с разгоном при удержании), упёрся в край — страница прокручивается.
+ * Стрелки двигают курсор (плавно, с разгоном при удержании), упёрся в край — прокручивается страница или окно поверх неё (PageScroller).
  * OK — клик мышью в точке курсора.
  */
 final class CursorController implements Choreographer.FrameCallback {
@@ -47,7 +44,7 @@ final class CursorController implements Choreographer.FrameCallback {
     private float vx;
     private float vy;
 
-    private GeckoSession session;
+    private final PageScroller scroller;
     private float x = -1;
     private float y = -1;
     private boolean running;
@@ -66,19 +63,15 @@ final class CursorController implements Choreographer.FrameCallback {
         }
     };
 
-    CursorController(GeckoView gecko, CursorView view, GeckoSession session) {
+    CursorController(GeckoView gecko, CursorView view, PageScroller scroller) {
         this.gecko = gecko;
         this.view = view;
-        this.session = session;
+        this.scroller = scroller;
         float d = gecko.getResources().getDisplayMetrics().density;
         minSpeed = 150 * d;
         maxSpeed = 1400 * d;
         stopSpeed = 6 * d;
         gecko.post(this::centerIfNeeded);
-    }
-
-    void setSession(GeckoSession s) {
-        session = s;
     }
 
     void setFullscreen(boolean fs) {
@@ -208,7 +201,7 @@ final class CursorController implements Choreographer.FrameCallback {
         view.setPosition(x, y);
 
         if (overX != 0f || overY != 0f) {
-            scrollBy(overX * EDGE_SCROLL_FACTOR, overY * EDGE_SCROLL_FACTOR);
+            scroller.scroll(x, y, overX * EDGE_SCROLL_FACTOR, overY * EDGE_SCROLL_FACTOR, false);
         } else if (SystemClock.uptimeMillis() - lastHoverMs >= HOVER_INTERVAL_MS) {
             // Каждое «наведение» будит скрипты сайта (mousemove) — 60 раз в секунду на тяжёлых
             // страницах вроде YouTube заметно тормозит, 20 раз хватает с запасом
@@ -217,26 +210,10 @@ final class CursorController implements Choreographer.FrameCallback {
         Choreographer.getInstance().postFrameCallback(this);
     }
 
-    private void scrollBy(float dx, float dy) {
-        if (session == null) {
-            return;
-        }
-        session.getPanZoomController().scrollBy(
-                ScreenLength.fromPixels(dx),
-                ScreenLength.fromPixels(dy),
-                PanZoomController.SCROLL_BEHAVIOR_AUTO);
-    }
-
     /** Прокрутка на экран вверх/вниз (кнопки CH+/CH−, Page Up/Down). */
     void scrollPage(int direction) {
         onUserActivity();
-        if (session == null) {
-            return;
-        }
-        session.getPanZoomController().scrollBy(
-                ScreenLength.zero(),
-                ScreenLength.fromVisualViewportHeight(0.85 * direction),
-                PanZoomController.SCROLL_BEHAVIOR_SMOOTH);
+        scroller.scroll(x, y, 0f, 0.85f * direction * gecko.getHeight(), true);
     }
 
     /**
