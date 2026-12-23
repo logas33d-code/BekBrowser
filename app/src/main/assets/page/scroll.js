@@ -11,7 +11,7 @@
 (() => {
   'use strict';
   let port = null, tries = 0, held = null;
-  const shifts = new WeakMap();
+  const shifts = new WeakMap(), clipped = new WeakSet();
 
   const root = () => document.scrollingElement || document.documentElement;
   const parent = el => el.assignedSlot || el.parentElement ||
@@ -77,6 +77,8 @@
       if (inside && dy) {
         const r = el.getBoundingClientRect();
         const off = shifts.get(el) || 0;
+        // Уже листали это окно сами — на его краю останавливаемся, а не трогаем страницу под ним
+        if (shifts.has(el) || clipped.has(el)) res.popupEnd = true;
         // Содержимое обрезано без прокрутки (overflow: hidden), а под обрезом кнопка — такой блок листается программно
         // (вверх — без условия: прокрутить его, кроме нас, было некому)
         if (!res.clip && st.overflowY === 'hidden' && room(el, 0, dy) &&
@@ -102,7 +104,7 @@
 
     if (key && seen[0].r.inner) return { el: seen[0].r.inner };
     for (const { r } of seen) if (r.popup) return { el: r.popup };
-    for (const { r } of seen) if (r.clip) return { el: r.clip };
+    for (const { r } of seen) if (r.clip) { clipped.add(r.clip); return { el: r.clip }; }
     for (const { r } of seen) if (r.tall) return { shift: r.tall };
     for (const { p, r } of seen) if (r.over && r.frame) return { wheel: p };
 
