@@ -26,8 +26,8 @@ adb install -r app/build/outputs/apk/release/*x86_64*.apk
 tap "Wait" >/dev/null 2>&1
 adb logcat -c; adb shell am start -n $PKG/.MainActivity; sleep 25
 open; shot 1_off off; PID1=$(adb shell pidof $PKG)
-tap "Меню" && tap "VPN" ; tap "Включить"; sleep 25; shot 2_on on; PID2=$(adb shell pidof $PKG)
-adb logcat -d -s BekBrowser | grep -iE 'warp|vpn|sing-box|pref|error' | tail -40
+tap "Меню" && tap "VPN" ; tap "Включить"; sleep 45; shot 2_on on; PID2=$(adb shell pidof $PKG)
+adb logcat -d -s BekBrowser | grep -iE 'warp|vpn|sing-box|usque|masque|error' | tail -40
 tap "Меню" && tap "VPN"; sleep 12; shot 3_off_again off; PID3=$(adb shell pidof $PKG)
 tap "Меню" && tap "VPN"; sleep 12; shot 4_on_again on
 adb shell am force-stop $PKG; sleep 2; open; sleep 6; shot 5_cold_start_on on

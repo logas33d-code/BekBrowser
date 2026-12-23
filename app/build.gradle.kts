@@ -44,6 +44,8 @@ android {
             useLegacyPackaging = true
             // libsingbox.so — это исполняемый файл ядра VPN (sing-box), не библиотека: не трогать стрипом
             keepDebugSymbols += "**/libsingbox.so"
+            // libusque.so — тоже исполняемый файл: запасной путь VPN через порт 443
+            keepDebugSymbols += "**/libusque.so"
         }
     }
 

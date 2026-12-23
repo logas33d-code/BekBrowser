@@ -10,3 +10,4 @@ local.properties
 app/src/main/assets/extensions/
 # sing-box (VPN) скачивается при сборке
 app/src/main/jniLibs/
+app/src/main/assets/licenses/
