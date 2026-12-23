@@ -95,6 +95,9 @@ scroll_test() { # scroll_test <вид> [сколько секунд держат
   key $DOWN "${2:-3.5}"; sleep 1; shot "m_$1_1down"; key $UP 0.2; sleep 1; key $UP "${2:-3.5}"; sleep 1; shot "m_$1_2up"; }
 for k in auto wrap hidden tall frame app page; do scroll_test $k; done
 key $PGDN; sleep 2; shot m_page_3pgdn
+# Кнопка под краем экрана: долистать, подвести курсор и нажать — окно должно закрыться (метка CLOSED)
+adb shell am force-stop $PKG; open "http://localhost:8000/modal.html?z#tall" 12; key $DOWN 3.5
+for i in 1 2 3; do key $UP 0.1; sleep 0.5; done; key $OK; sleep 1; shot m_click_1; key $UP 0.05; sleep 0.5; key $OK; sleep 1; shot m_click_2
 adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 14
 key $OK 1.0; sleep 2; for i in 1 2 3 4; do key $DOWN; sleep 1; done; key $OK; sleep 8; shot m_ubo_0; key $DOWN 3.5; sleep 1; shot m_ubo_1down
 adb logcat -d -s BekBrowser AndroidRuntime | tail -40

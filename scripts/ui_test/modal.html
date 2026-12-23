@@ -16,7 +16,7 @@ const K={
  wrap:  ()=>box('wrap','overflow:auto')+box('box','margin:3% auto')+text,                     // прокручивается подложка
  hidden:()=>box('wrap')+box('box','margin-top:3%;height:86%;overflow:hidden')+text,         // обрезано без прокрутки
  tall:  ()=>box('wrap')+box('box','position:absolute;left:7%;top:3%')+text,                  // не влезло, прокрутки нет
- frame: ()=>box('wrap')+'<iframe style="border:0;margin:3% 7%;width:86%;height:86%;background:#fff" srcdoc="'+(box('box','width:auto')+text.replace(/m\.innerHTML[^"]*/,'parent.postMessage(1,\'*\')')).replace(/"/g,'&quot;')+'"></iframe>',
+ frame: ()=>box('wrap')+'<iframe style="border:0;margin:3% 7%;width:86%;height:86%;background:#fff" srcdoc="'+(box('box','width:auto')+text.replace('<button','<p>Строка во фрейме</p>'.repeat(14)+'<button').replace(/m\.innerHTML[^"]*/,'parent.postMessage(1,\'*\')')).replace(/"/g,'&quot;')+'"></iframe>',
  app:   ()=>'<div style="position:absolute;inset:0;display:flex;background:#fff"><div style="width:30%;background:#cde">меню</div><div class="in" style="flex:1;overflow:auto">'+text.replace('<button','<p>Ещё строка</p>'.repeat(12)+'<button')+'</div></div>',
  page:  ()=>'', lockonly:()=>'' };
 m.innerHTML=(K[kind]||K.page)();
