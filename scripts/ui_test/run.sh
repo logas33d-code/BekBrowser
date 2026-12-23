@@ -47,7 +47,7 @@ open "$T?2#short" 6; shot p11_short
 adb shell input swipe $((W/2)) $((H*6/10)) $((W/2)) $((H*4/10)) 300; sleep 2; shot p11b_short_dragged
 adb shell input tap $((W/3)) $((H*815/1000)); sleep 5; ime phone_field; shot p12_field_keyboard
 adb shell input keyevent BACK; sleep 1; shot p12b_closed
-open "$T?6#tv" 6; adb shell input tap $((W/3)) $((H*50/100)); sleep 5; ime phone_mid; shot p12d_mid_field; adb shell input keyevent BACK; sleep 2; shot p12e_mid_closed
+open "$T?6#tv" 6; adb shell input tap $((W/3)) $((H*41/100)); sleep 5; ime phone_mid; shot p12d_mid_field; adb shell input keyevent BACK; sleep 2; shot p12e_mid_closed
 open "$T?5#end" 6; shot p12c_end; adb shell input swipe $((W/2)) $((H*4/10)) $((W/2)) $((H*5/10)) 300; sleep 2; shot p12f_end_touched
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 4; shot l01_landscape
 tap "Меню"; sleep 2; shot l02_landscape_menu; adb shell input keyevent BACK; adb shell settings put system user_rotation 0; sleep 3
@@ -82,6 +82,13 @@ key $DOWN 0.1; sleep 1; key $DOWN 0.1; sleep 1; shot t10_cursor; key $OK; sleep 
 key $BACK; sleep 2; shot t11b_closed
 adb shell settings put global disable_window_blurs 1; key $OK 1.0; sleep 2; shot t11c_menu_noblur; key $BACK; sleep 1
 open https://no-such-site.invalid 6; shot t12_error
+# Строка поиска должна подниматься каждый раз, и когда клавиатура открывается медленно
+adb shell am force-stop $PKG; adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 14; key $RIGHT
+for n in 1 2 3 4 5 6; do
+  [ $n -ge 4 ] && adb shell 'for i in 1 2 3 4 5 6; do timeout 5 sh -c "while :; do :; done" & done' >/dev/null 2>&1 &
+  sleep 0.5; key $OK; sleep 6; ime loop$n; shot t2${n}_loop_open; key $BACK; sleep 3; shot t2${n}_loop_shut
+  [ $n = 1 ] && key $LEFT 0.1; sleep 1
+done
 adb logcat -d -s BekBrowser AndroidRuntime | tail -40
 adb logcat -d | grep -A12 'FATAL EXCEPTION' | head -40
 exit 0

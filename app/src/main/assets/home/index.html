@@ -150,7 +150,7 @@
 (function () {
   var root = document.documentElement, body = document.body;
   var form = document.querySelector('form'), input = document.querySelector('input'), go = document.querySelector('button');
-  var typing = false, since = 0, width = 0, full = 0, startX = null, startY = 0;
+  var typing = false, covered = false, since = 0, width = 0, full = 0, startX = null, startY = 0;
 
   function viewH() { return window.visualViewport ? visualViewport.height : innerHeight; }
 
@@ -160,6 +160,7 @@
     width = innerWidth;
     full = innerHeight;
     body.style.height = full + 'px';
+    if (root.classList.contains('phone')) body.style.paddingTop = Math.round(full * .15) + 'px';
   }
 
   function raise(on) {
@@ -179,23 +180,31 @@
   // Кнопка не забирает фокус: иначе строка уехала бы вниз раньше, чем нажатие дойдёт до кнопки
   go.addEventListener('mousedown', function (e) { e.preventDefault(); });
 
-  // Клавиатуру закрыли: окно снова полной высоты…
+  // Главный признак клавиатуры — высота окна. Стала меньше и пишут в поиске — строка наверху; снова полная — на место.
+  // Возвращаем, только если уменьшение уже видели: на медленной приставке клавиатура открывается с опозданием,
+  // и до неё приходят события с ещё полной высотой
   function resized() {
     // Повернули экран. Мелкие отличия ширины (масштаб ПК-версии при открытии клавиатуры) — не поворот
-    if (Math.abs(innerWidth - width) > width * .2) { raise(false); measure(); return; }
-    if (typing && Date.now() - since > 700 && viewH() > full - 60) raise(false);
+    if (Math.abs(innerWidth - width) > width * .2) { covered = false; raise(false); measure(); return; }
+    if (viewH() < full - 60) {
+      covered = true;
+      if (document.activeElement === input) raise(true);
+    } else if (covered) {
+      covered = false;
+      raise(false);
+    }
     if (!typing && innerHeight >= full && (innerHeight > full || innerWidth !== width)) measure();
   }
   addEventListener('resize', resized);
   if (window.visualViewport) visualViewport.addEventListener('resize', resized);
   // …или, если клавиатура размер окна не меняет, снова поехал курсор пульта (пока она открыта, стрелки у неё)
   addEventListener('mousemove', function (e) {
-    if (!typing || Date.now() - since < 700) return;
+    if (!typing || covered || Date.now() - since < 700) return;
     if (startX === null) { startX = e.clientX; startY = e.clientY; return; }
     if (Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY) > 12) raise(false);
   });
   addEventListener('scroll', function () { if (scrollY) scrollTo(0, 0); });
-  addEventListener('pageshow', function (e) { if (e.persisted) { input.blur(); raise(false); measure(); } });
+  addEventListener('pageshow', function (e) { if (e.persisted) { input.blur(); covered = false; raise(false); measure(); } });
 
   form.addEventListener('submit', function (e) {
     var s = input.value.trim(), scheme = /^https?:\/\//i.test(s);
