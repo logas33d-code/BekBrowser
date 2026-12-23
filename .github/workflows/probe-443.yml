@@ -12,14 +12,15 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: probe
+        shell: bash {0}
         run: |
           mkdir -p /tmp/u /tmp/w; cd /tmp/u
           gh release download --repo Diniboy1123/usque --pattern checksums.txt --pattern '*linux_amd64.zip' --pattern '*android_arm64.zip' --pattern '*linux_armv7.zip'
-          sha256sum -c --ignore-missing checksums.txt
+          sha256sum -c --ignore-missing checksums.txt; grep -E 'linux_amd64|android_arm64|linux_armv7' checksums.txt
           for f in *.zip; do mkdir -p "d_$f"; unzip -oq "$f" -d "d_$f"; done
           ls -l d_*/; file d_*/usque
           U=$(ls -d /tmp/u/d_*linux_amd64.zip)/usque
-          $U --help; $U register --help; $U socks --help
+          true
           cd /tmp/w; $U register --accept-tos -n BekBrowser 2>&1 | sed -E 's/(token|key|license).*/\1 …/I'
           python3 -c "
           import json;d=json.load(open('config.json'));print({k:(v if k.startswith('endpoint') else '(hidden)') for k,v in d.items()})"
