@@ -98,6 +98,12 @@ final class CursorController implements Choreographer.FrameCallback {
         handler.postDelayed(hide, fullscreen ? HIDE_DELAY_FULLSCREEN_MS : HIDE_DELAY_MS);
     }
 
+    /** Открылась клавиатура: стрелки у неё, курсор только мешает. Вернётся с первым нажатием. */
+    void hideNow() {
+        handler.removeCallbacks(hide);
+        view.animate().alpha(0f).setDuration(120).start();
+    }
+
     /** Страница сообщила, что под курсором ссылка/кнопка (курсор «рука»). */
     void setHot(boolean hot) {
         view.setHot(hot);
