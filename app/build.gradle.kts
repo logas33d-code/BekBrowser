@@ -86,4 +86,6 @@ dependencies {
     implementation("org.mozilla.geckoview:geckoview:$geckoviewVersion")
     // QR-код для «Ввода с телефона» (только генерация, ~500 КБ)
     implementation("com.google.zxing:core:3.5.3")
+    // Только ради типа WindowInsetsCompat в слушателе GeckoView (KeyboardMotion); сама библиотека и так едет с движком
+    implementation("androidx.core:core:1.13.1")
 }

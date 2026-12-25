@@ -9,9 +9,8 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.animation.ValueAnimator;
-import android.graphics.Insets;
-import android.graphics.Rect;
 import android.os.Build;
+import android.view.Display;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.Window;
@@ -20,7 +19,7 @@ import android.view.WindowInsetsController;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
-import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -125,21 +124,39 @@ public class MainActivity extends Activity {
     private int insetTop;
     private int insetRight;
     private int insetBottom;
-    /** Сколько снизу закрыла экранная клавиатура, px (0 — закрыта). */
-    private int imeBottom;
+    /** Кто пишет: от этого зависит, что двигать вместе с клавиатурой. */
+    private static final int IME_NONE = 0;
+    private static final int IME_BAR = 1;  // адресная строка панели: едет панель, страница стоит
+    private static final int IME_HOME = 2; // поиск на домашней: страница целиком сдвигается вверх
+    private static final int IME_SITE = 3; // поле на сайте: страница кончается над клавиатурой
+    private KeyboardMotion keyboard;
+    private int imeOwner = IME_NONE;
+    /** Высота открытой клавиатуры и её высота в текущем кадре, px. */
+    private int imeFull;
+    private int imeNow;
+    /** На сколько сдвинуть домашнюю, чтобы строка поиска была над клавиатурой, px. */
+    private float homeShift;
+    /** Где на домашней строка поиска, в долях высоты (сообщает сама страница, см. onHomeTitle). */
+    private float homeRowTop = 0.43f;
+    private float homeRowBottom = 0.54f;
+    private int homeFocusCount;
+    private View scrim;
     /** Панель спрятана, потому что страницу листают вниз. */
     private boolean barAway;
-    /** Сдвиг панели по вертикали: 0 — на месте, вниз — спрятана, вверх — над клавиатурой. */
+    /** Сдвиг панели вниз: 0 — на месте, toolbarMax — спрятана. */
     private float barShift;
     private float barTarget;
     private ValueAnimator barAnim;
     private int toolbarMax = -1;
+    private int engineClip = 1;
     private long barHiddenAt;
     /** Сколько снизу убрано у страницы под клавиатуру, px. */
     private int pageCovered;
     private final Runnable restorePage = () -> {
-        pageCovered = 0;
-        layoutUi();
+        if (pageCovered == 1) {
+            pageCovered = 0;
+            layoutUi();
+        }
     };
     private boolean dragOnPage;
     private float dragX;
@@ -169,6 +186,9 @@ public class MainActivity extends Activity {
         reloadBtn = findViewById(R.id.btn_reload);
         updateStatus = findViewById(R.id.update_status);
         root = findViewById(R.id.root);
+        scrim = findViewById(R.id.scrim);
+        scrim.setOnClickListener(v -> clearAddressFocus());
+        scrim.forceHasOverlappingRendering(false); // просто заливка: прозрачность без отдельного слоя
         tvMode = detectTvMode();
 
         ensureRuntime();
@@ -359,6 +379,11 @@ public class MainActivity extends Activity {
         });
         s.setContentDelegate(new GeckoSession.ContentDelegate() {
             @Override
+            public void onTitleChange(GeckoSession session, String title) {
+                onHomeTitle(title);
+            }
+
+            @Override
             public void onShowDynamicToolbar(GeckoSession session) {
                 setBarAway(false);
             }
@@ -418,6 +443,7 @@ public class MainActivity extends Activity {
             geckoView.setSession(session);
             scroller.setSession(session);
             toolbarMax = -1; // новой вкладке движка размеры панели нужно сообщить заново
+            engineClip = 1;
             layoutUi();
             load(currentUrl);
         });
@@ -648,6 +674,7 @@ public class MainActivity extends Activity {
             cursorView.setVisibility(View.GONE);
             loadStatus.setVisibility(View.GONE);
         }
+        useFastScreen(!tvMode && !fullscreen);
         updateVpnBadge(null);
         updateAddressBar();
         layoutUi();
@@ -656,23 +683,32 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- отступы, клавиатура, панель
 
     private void setupInsets() {
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            if (Build.VERSION.SDK_INT >= 30) {
-                Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                insetLeft = bars.left;
-                insetTop = bars.top;
-                insetRight = bars.right;
-                insetBottom = bars.bottom;
-                boolean shown = insets.isVisible(WindowInsets.Type.ime());
-                int ime = shown ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
-                if (shown && tvMode && ime < Glass.dp(this, 60)) {
-                    // Клавиатура есть, а свою высоту не сообщила: на ТВ она занимает нижнюю половину экрана
-                    ime = root.getHeight() / 2;
+        keyboard = new KeyboardMotion(root, geckoView, () -> tvMode, new KeyboardMotion.Host() {
+            @Override
+            public void onBars(int left, int top, int right, int bottom) {
+                if (left != insetLeft || top != insetTop || right != insetRight || bottom != insetBottom) {
+                    insetLeft = left;
+                    insetTop = top;
+                    insetRight = right;
+                    insetBottom = bottom;
+                    layoutUi();
                 }
-                imeBottom = ime;
-                layoutUi();
             }
-            return insets;
+
+            @Override
+            public void onKeyboardTarget(int height) {
+                keyboardTarget(height);
+            }
+
+            @Override
+            public void onKeyboardFrame(int height) {
+                keyboardFrame(height);
+            }
+
+            @Override
+            public void onKeyboardSettled(int height) {
+                keyboardSettled(height);
+            }
         });
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) {
@@ -682,20 +718,131 @@ public class MainActivity extends Activity {
                 });
             }
         });
-        if (Build.VERSION.SDK_INT < 30) {
-            // Старый Android: клавиатуру в полноэкранном окне видно только по «видимой части» экрана
-            root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
-                Rect visible = new Rect();
-                root.getWindowVisibleDisplayFrame(visible);
-                int[] at = new int[2];
-                root.getLocationOnScreen(at);
-                int hidden = at[1] + root.getHeight() - visible.bottom;
-                int ime = hidden > root.getHeight() * 0.15f ? hidden : 0;
-                if (ime != imeBottom) {
-                    imeBottom = ime;
-                    layoutUi();
-                }
-            });
+    }
+
+    /** Клавиатура поехала: решаем, что двигать. Пока она едет, размер страницы не трогаем — это и есть рывки. */
+    private void keyboardTarget(int height) {
+        if (height > 0) {
+            imeFull = height;
+            if (imeOwner == IME_NONE) {
+                imeOwner = whoTypes();
+            }
+            if (imeOwner == IME_HOME) {
+                homeShift = homeShiftFor(height);
+            } else if (imeOwner == IME_BAR) {
+                scrim.setVisibility(View.VISIBLE);
+            }
+            if (tvMode) {
+                cursor.hideNow(); // стрелки сейчас у клавиатуры
+            }
+        } else if (imeOwner == IME_SITE && pageCovered > 0) {
+            // Закрывается: возвращаем странице высоту сразу, пока это место ещё закрыто клавиатурой. В два шага
+            // (остаток 1 px уберёт restorePage): для движка размер страницы не менялся, и без второго шага
+            // открывшаяся часть оставалась бы пустой до первой прокрутки
+            keyboard.passToEngine(false);
+            pageCovered = 1;
+            layoutUi();
+        }
+    }
+
+    private void keyboardFrame(int height) {
+        imeNow = height;
+        float part = imeFull > 0 ? Math.min(1f, height / (float) imeFull) : 0f;
+        if (imeOwner == IME_HOME) {
+            geckoView.setTranslationY(-homeShift * part);
+        } else if (imeOwner == IME_BAR) {
+            scrim.setAlpha(part);
+            placeBar();
+        }
+        if (tvMode) {
+            loadStatus.setTranslationY(-height);
+            updateStatus.setTranslationY(-height);
+        }
+    }
+
+    private void keyboardSettled(int height) {
+        if (height > 0) {
+            if (imeOwner == IME_SITE) {
+                // Доехала — теперь страница кончается над ней, а движок сам показывает поле, в которое пишут
+                pageCovered = height;
+                keyboard.passToEngine(true);
+                layoutUi();
+            }
+            return;
+        }
+        int was = imeOwner;
+        imeOwner = IME_NONE;
+        if (pageCovered > 0) {
+            // Последний пиксель — с запасом: если движок увидит оба размера разом, он решит, что ничего не менялось
+            pageCovered = 1;
+            root.removeCallbacks(restorePage);
+            root.postDelayed(restorePage, 250);
+        }
+        geckoView.setTranslationY(0f);
+        scrim.setVisibility(View.GONE);
+        placeBar();
+        if (was == IME_BAR) {
+            clearAddressFocus(); // клавиатуру убрали — правка адреса закончена
+        }
+        layoutUi();
+    }
+
+    private int whoTypes() {
+        return addressBar.hasFocus() ? IME_BAR : isHome() ? IME_HOME : IME_SITE;
+    }
+
+    /** Клавиатура открыта, а писать стали в другом месте (из адресной строки — в поле на сайте). */
+    private void recheckTyping() {
+        root.postDelayed(() -> {
+            if (imeOwner == IME_NONE || keyboard.target() == 0 || whoTypes() == imeOwner) {
+                return;
+            }
+            geckoView.setTranslationY(0f);
+            scrim.setVisibility(View.GONE);
+            imeOwner = whoTypes();
+            keyboardTarget(keyboard.target());
+            placeBar();
+            keyboardFrame(imeNow);
+            keyboardSettled(keyboard.target());
+        }, 150);
+    }
+
+    /** На ТВ строка поиска встаёт к верхнему краю, на телефоне двигаем, только если клавиатура её закроет. */
+    private float homeShiftFor(int height) {
+        float page = geckoView.getHeight();
+        float gap = Glass.dp(this, 22);
+        float top = homeRowTop * page;
+        float bottom = homeRowBottom * page;
+        float visible = root.getHeight() - height - geckoView.getTop();
+        if (!tvMode && bottom + gap <= visible) {
+            return 0f;
+        }
+        return Math.max(0f, Math.min(height, top - gap));
+    }
+
+    /**
+     * Домашняя передаёт через свой заголовок, где у неё строка поиска: «BekBrowser#верх,низ,счётчик нажатий».
+     * Другого пути из внутренней страницы в приложение нет.
+     */
+    private void onHomeTitle(String title) {
+        if (title == null || !title.startsWith("BekBrowser#") || !isHome()) {
+            return;
+        }
+        String[] p = title.substring(11).split(",");
+        try {
+            homeRowTop = Float.parseFloat(p[0]);
+            homeRowBottom = Float.parseFloat(p[1]);
+            int count = Integer.parseInt(p[2]);
+            if (count != homeFocusCount && count > 0 && tvMode && Build.VERSION.SDK_INT < 30 && !keyboard.seen()) {
+                root.postDelayed(() -> {
+                    if (keyboard.target() == 0 && !keyboard.seen() && isHome()) {
+                        keyboard.assume(true);
+                    }
+                }, 600);
+            }
+            homeFocusCount = count;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "home title: " + title);
         }
     }
 
@@ -712,26 +859,13 @@ public class MainActivity extends Activity {
         int gap = Glass.dp(this, BAR_GAP_DP);
         int bar = Glass.dp(this, BAR_DP);
 
-        // Страница кончается над клавиатурой — тогда движок сам показывает поле, в которое пишут.
-        // Пишем в адресной строке панели — страницу не трогаем.
-        int covered = addressBar.hasFocus() ? 0 : imeBottom;
-        if (covered == 0 && pageCovered > 0) {
-            // Клавиатуру закрыли. Для движка размер страницы при этом не меняется, и открывшуюся часть он
-            // оставляет пустой до первой прокрутки. Возвращаем высоту в два шага — тогда он рисует её сразу
-            covered = 1;
-            root.removeCallbacks(restorePage);
-            root.postDelayed(restorePage, 120);
-        }
-        if (covered != 1) {
-            pageCovered = covered;
-        }
-        setMargins(geckoView, left, top, right, covered);
+        setMargins(geckoView, left, top, right, pageCovered);
         setMargins(progress, left, top, right, 0);
 
         int side = Glass.dp(this, tvMode ? 20 : 12);
         int above = phoneUi ? bottom + bar + 2 * gap : side;
-        setMargins(loadStatus, left + side, 0, right + side, above + (tvMode ? imeBottom : 0));
-        setMargins(updateStatus, left + side, 0, right + side, above + (tvMode ? imeBottom : 0));
+        setMargins(loadStatus, left + side, 0, right + side, above);
+        setMargins(updateStatus, left + side, 0, right + side, above);
 
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mobileBar.getLayoutParams();
         int free = root.getWidth() - left - right;
@@ -814,45 +948,69 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Плавно ставит панель туда, где ей сейчас место: внизу, над клавиатурой или за краем экрана. */
+    /** Плавно прячет панель за край экрана или возвращает. */
     private void updateBar() {
-        if (tvMode || fullscreen) {
-            if (barAnim != null) {
-                barAnim.cancel();
-            }
-            barTarget = 0;
-            moveBar(0);
+        float target = !tvMode && !fullscreen && barAway ? Math.max(0, toolbarMax) : 0;
+        if (target == barTarget && barAnim != null && barAnim.isRunning()) {
             return;
         }
-        boolean editing = addressBar.hasFocus();
-        boolean hide = !editing && (barAway || imeBottom > 0);
-        float target = hide ? toolbarMax : editing ? -Math.max(0, imeBottom - insetBottom) : 0;
-        if (target == barTarget) {
-            if (barAnim == null || !barAnim.isRunning()) {
-                moveBar(target);
-            }
-            return;
-        }
-        barTarget = target;
         if (barAnim != null) {
             barAnim.cancel();
         }
+        barTarget = target;
+        if (target == barShift || tvMode || fullscreen) {
+            barShift = target;
+            placeBar();
+            return;
+        }
         barAnim = ValueAnimator.ofFloat(barShift, target);
-        barAnim.setDuration(260);
-        barAnim.setInterpolator(new DecelerateInterpolator(1.8f));
-        barAnim.addUpdateListener(a -> moveBar((float) a.getAnimatedValue()));
+        barAnim.setDuration(220);
+        barAnim.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
+        barAnim.addUpdateListener(a -> {
+            barShift = (float) a.getAnimatedValue();
+            placeBar();
+        });
         barAnim.start();
     }
 
-    private void moveBar(float shift) {
-        barShift = shift;
-        mobileBar.setTranslationY(shift);
+    private void placeBar() {
+        float lift = imeOwner == IME_BAR ? Math.max(0, imeNow - insetBottom) : 0;
+        mobileBar.setTranslationY(barShift - lift);
         // 0 — панель видна целиком, −max — её нет: движок двигает прижатые к низу блоки сайта вслед за ней.
-        // Полосу жестов оставляем свободной, пока нет клавиатуры.
+        // Полосу жестов оставляем свободной. Пока пишут на сайте, панель под клавиатурой — для движка её нет
         int max = Math.max(0, toolbarMax);
-        float gone = max == 0 ? 0 : Math.max(0f, Math.min(1f, shift / max));
-        int keep = imeBottom > 0 ? 0 : insetBottom;
-        geckoView.setVerticalClipping(-Math.round(gone * Math.max(0, max - keep)));
+        int clip = imeOwner == IME_SITE && pageCovered > 1 ? -max
+                : max == 0 ? 0 : -Math.round(Math.min(1f, barShift / max) * Math.max(0, max - insetBottom));
+        if (clip != engineClip) { // каждый вызов — работа для движка, повторять то же самое незачем
+            engineClip = clip;
+            geckoView.setVerticalClipping(clip);
+        }
+    }
+
+    /**
+     * Телефон: просим самую высокую частоту экрана (120 Гц) — система часто держит незнакомые приложения на 60.
+     * На видео и на ТВ выбор остаётся за системой: там смена частоты заметна миганием.
+     */
+    private void useFastScreen(boolean fast) {
+        if (Build.VERSION.SDK_INT < 30 || getDisplay() == null) {
+            return;
+        }
+        int id = 0;
+        if (fast) {
+            Display.Mode best = getDisplay().getMode();
+            for (Display.Mode m : getDisplay().getSupportedModes()) {
+                if (m.getPhysicalWidth() == best.getPhysicalWidth() && m.getPhysicalHeight() == best.getPhysicalHeight()
+                        && m.getRefreshRate() > best.getRefreshRate()) {
+                    best = m;
+                }
+            }
+            id = best.getModeId();
+        }
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        if (lp.preferredDisplayModeId != id) {
+            lp.preferredDisplayModeId = id;
+            getWindow().setAttributes(lp);
+        }
     }
 
     /** Видео на весь экран: прячем панель и системные полосы, поворачиваем в альбомную. */
@@ -863,6 +1021,7 @@ public class MainActivity extends Activity {
         }
         barAway = false;
         setSystemBarsHidden(fs);
+        useFastScreen(!fs);
         setRequestedOrientation(fs ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         layoutUi();
@@ -912,7 +1071,7 @@ public class MainActivity extends Activity {
         addressBar.setOnFocusChangeListener((v, hasFocus) -> {
             addressBar.setGravity(hasFocus ? Gravity.CENTER_VERTICAL | Gravity.START : Gravity.CENTER);
             findViewById(R.id.bar_vpn).setVisibility(!hasFocus && sVpnActive ? View.VISIBLE : View.GONE);
-            layoutUi();
+            recheckTyping();
             if (hasFocus) {
                 // Для правки — полный адрес, сразу выделенный: можно просто начать печатать новый
                 addressBar.setText(isWebUrl(currentUrl) ? currentUrl : "");
@@ -1062,6 +1221,10 @@ public class MainActivity extends Activity {
         if ((e.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) != 0
                 || e.getDeviceId() == KeyCharacterMap.VIRTUAL_KEYBOARD) {
             return super.dispatchKeyEvent(e);
+        }
+
+        if (keyboard.assumed()) {
+            keyboard.assume(false); // стрелки снова у нас — значит, клавиатуру закрыли
         }
 
         final int code = e.getKeyCode();

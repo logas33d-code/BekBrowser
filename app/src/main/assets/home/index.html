@@ -43,7 +43,7 @@
     width: min(620px, 100%); height: 60px; margin: 28px 0 24px; padding: 0 7px 0 22px;
     display: flex; align-items: center; gap: 14px; border-radius: 30px;
     background: var(--glass); border: 1px solid var(--line);
-    transition: transform .42s var(--ease), background .2s, border-color .2s, box-shadow .2s;
+    transition: background .2s, border-color .2s, box-shadow .2s;
   }
   form:hover { background: rgba(255,255,255,.085); }
   form:focus-within {
@@ -90,13 +90,8 @@
   .hint-phone { display: none; }
 
   @keyframes appear { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-  .head, .grid, .hint { transition: opacity .26s ease, translate .42s var(--ease); }
   .head { animation: appear .5s var(--ease) backwards; } form { animation: appear .5s .05s var(--ease) backwards; }
   .grid { animation: appear .5s .1s var(--ease) backwards; } .hint { animation: appear .5s .18s var(--ease) backwards; }
-
-  /* Открыта клавиатура: строка поиска уезжает к верхнему краю (сдвиг считает скрипт), остальное тает */
-  html.typing .head { opacity: 0; translate: 0 -26px; }
-  html.typing .grid, html.typing .hint { opacity: 0; translate: 0 18px; pointer-events: none; }
 
   /* Телефон (MainActivity открывает домашнюю с #phone) */
   html.phone body { justify-content: flex-start; padding: 15vh 20px 0; }
@@ -148,63 +143,22 @@
 
 <script>
 (function () {
-  var root = document.documentElement, body = document.body;
   var form = document.querySelector('form'), input = document.querySelector('input'), go = document.querySelector('button');
-  var typing = false, covered = false, since = 0, width = 0, full = 0, startX = null, startY = 0;
+  var taps = 0;
 
-  function viewH() { return window.visualViewport ? visualViewport.height : innerHeight; }
-
-  // Высоту страницы запоминаем в пикселях: когда клавиатура сжимает окно, вёрстка не должна прыгать
-  function measure() {
-    body.style.height = '';
-    width = innerWidth;
-    full = innerHeight;
-    body.style.height = full + 'px';
-    if (root.classList.contains('phone')) body.style.paddingTop = Math.round(full * .15) + 'px';
+  // Когда открывается клавиатура, страницу сдвигает само приложение (MainActivity, IME_HOME): здесь ничего не
+  // двигается и не перерисовывается, поэтому движение плавное и на слабой приставке. Отсюда ему нужно только место
+  // строки поиска (в долях высоты) и счётчик нажатий на неё — передаём через заголовок страницы
+  function tell() {
+    var r = form.getBoundingClientRect(), h = innerHeight || 1;
+    document.title = 'BekBrowser#' + (r.top / h).toFixed(4) + ',' + (r.bottom / h).toFixed(4) + ',' + taps;
   }
-
-  function raise(on) {
-    if (on === typing) return;
-    typing = on;
-    since = Date.now();
-    startX = null;
-    var top = root.classList.contains('phone') ? 18 : Math.round(full * .07);
-    form.style.transform = on ? 'translateY(' + -(form.offsetTop - top) + 'px)' : '';
-    root.classList.toggle('typing', on);
-    scrollTo(0, 0);
-  }
-
-  input.addEventListener('focus', function () { raise(true); });
-  input.addEventListener('click', function () { raise(true); });
-  input.addEventListener('blur', function () { raise(false); });
-  // Кнопка не забирает фокус: иначе строка уехала бы вниз раньше, чем нажатие дойдёт до кнопки
+  input.addEventListener('click', function () { taps++; tell(); });
+  addEventListener('resize', tell);
+  addEventListener('load', tell);
+  addEventListener('pageshow', function (e) { if (e.persisted) { input.blur(); tell(); } });
+  // Кнопка не забирает фокус у строки: клавиатура не должна дёргаться перед переходом
   go.addEventListener('mousedown', function (e) { e.preventDefault(); });
-
-  // Главный признак клавиатуры — высота окна. Стала меньше и пишут в поиске — строка наверху; снова полная — на место.
-  // Возвращаем, только если уменьшение уже видели: на медленной приставке клавиатура открывается с опозданием,
-  // и до неё приходят события с ещё полной высотой
-  function resized() {
-    // Повернули экран. Мелкие отличия ширины (масштаб ПК-версии при открытии клавиатуры) — не поворот
-    if (Math.abs(innerWidth - width) > width * .2) { covered = false; raise(false); measure(); return; }
-    if (viewH() < full - 60) {
-      covered = true;
-      if (document.activeElement === input) raise(true);
-    } else if (covered) {
-      covered = false;
-      raise(false);
-    }
-    if (!typing && innerHeight >= full && (innerHeight > full || innerWidth !== width)) measure();
-  }
-  addEventListener('resize', resized);
-  if (window.visualViewport) visualViewport.addEventListener('resize', resized);
-  // …или, если клавиатура размер окна не меняет, снова поехал курсор пульта (пока она открыта, стрелки у неё)
-  addEventListener('mousemove', function (e) {
-    if (!typing || covered || Date.now() - since < 700) return;
-    if (startX === null) { startX = e.clientX; startY = e.clientY; return; }
-    if (Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY) > 12) raise(false);
-  });
-  addEventListener('scroll', function () { if (scrollY) scrollTo(0, 0); });
-  addEventListener('pageshow', function (e) { if (e.persisted) { input.blur(); covered = false; raise(false); measure(); } });
 
   form.addEventListener('submit', function (e) {
     var s = input.value.trim(), scheme = /^https?:\/\//i.test(s);
@@ -215,7 +169,7 @@
     }
   });
 
-  measure();
+  tell();
 })();
 </script>
 </body>

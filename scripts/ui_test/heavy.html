@@ -1,0 +1,8 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>heavy</title>
+<!-- Похоже на ленту большого сайта: много вложенных flex-блоков, высота карточек зависит от высоты окна (vh) -->
+<style>body{margin:0;font:15px sans-serif;background:#eef1f7;color:#223}.f{display:flex;flex-wrap:wrap;gap:8px;padding:8px}
+.c{flex:1 1 160px;min-height:12vh;background:#fff;border-radius:12px;padding:10px;display:flex;flex-direction:column;box-shadow:0 1px 4px #0002}
+.c div{display:flex;justify-content:space-between;gap:6px}.c p{margin:4px 0;flex:1}
+nav{position:fixed;left:0;right:0;bottom:0;height:52px;background:#0a7;color:#fff;text-align:center;line-height:52px}</style></head><body>
+<div class="f" id="f"></div><nav>нижняя панель сайта</nav>
+<script>let h='';for(let i=1;i<=3000;i++)h+='<div class="c"><div><b>Карточка '+i+'</b><span>'+(i*7%60)+' мин</span></div><p>Текст карточки, который переносится на несколько строк и заново считается при каждом изменении размера.</p><div><span>♥ '+i*13%900+'</span><span>↗</span></div></div>';f.innerHTML=h</script></body></html>

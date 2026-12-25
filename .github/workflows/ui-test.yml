@@ -6,6 +6,9 @@ on:
   push:
     branches: ['ui-*', '!ui-shots*']
   workflow_dispatch:
+    inputs:
+      script: { description: 'run.sh — снимки, smooth.sh — плавность клавиатуры', default: run.sh }
+      suffix: { description: 'добавка к имени ветки со снимками', default: '' }
 
 permissions:
   contents: write
@@ -81,13 +84,13 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 4096
-          script: API=${{ matrix.api }} bash scripts/ui_test/run.sh
+          script: API=${{ matrix.api }} bash scripts/ui_test/${{ inputs.script || 'run.sh' }}
 
       - name: Publish shots
         if: always()
         run: |
           cd shots
-          git init -q -b ui-shots-${{ matrix.api }} .
+          git init -q -b ui-shots-${{ matrix.api }}${{ inputs.suffix }} .
           git config user.name ci && git config user.email ci@users.noreply.github.com
           git add -A && git commit -qm "Снимки ${GITHUB_SHA::7} [skip ci]"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ui-shots-${{ matrix.api }}
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ui-shots-${{ matrix.api }}${{ inputs.suffix }}

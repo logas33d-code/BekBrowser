@@ -67,6 +67,15 @@
         android:textSize="14sp"
         android:visibility="gone" />
 
+    <!-- Затемняет страницу, пока правят адрес; нажатие закрывает правку -->
+    <View
+        android:id="@+id/scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0"
+        android:background="#8C0B0714"
+        android:visibility="gone" />
+
     <!-- Плавающая панель телефона (на ТВ скрыта): домой, адрес/поиск, обновить/стоп, меню -->
     <LinearLayout
         android:id="@+id/mobile_bar"
