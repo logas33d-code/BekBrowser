@@ -152,6 +152,12 @@ public class MainActivity extends Activity {
     private long barHiddenAt;
     /** Сколько снизу убрано у страницы под клавиатуру, px. */
     private int pageCovered;
+    private final Runnable restorePage = () -> {
+        if (pageCovered == 1) {
+            pageCovered = 0;
+            layoutUi();
+        }
+    };
     private boolean dragOnPage;
     private float dragX;
     private float dragY;
@@ -182,6 +188,7 @@ public class MainActivity extends Activity {
         root = findViewById(R.id.root);
         scrim = findViewById(R.id.scrim);
         scrim.setOnClickListener(v -> clearAddressFocus());
+        scrim.forceHasOverlappingRendering(false); // просто заливка: прозрачность без отдельного слоя
         tvMode = detectTvMode();
 
         ensureRuntime();
@@ -730,7 +737,7 @@ public class MainActivity extends Activity {
             }
         } else if (imeOwner == IME_SITE && pageCovered > 0) {
             // Закрывается: возвращаем странице высоту сразу, пока это место ещё закрыто клавиатурой. В два шага
-            // (остаток 1 px уберёт keyboardSettled): для движка размер страницы не менялся, и без второго шага
+            // (остаток 1 px уберёт restorePage): для движка размер страницы не менялся, и без второго шага
             // открывшаяся часть оставалась бы пустой до первой прокрутки
             keyboard.passToEngine(false);
             pageCovered = 1;
@@ -765,7 +772,12 @@ public class MainActivity extends Activity {
         }
         int was = imeOwner;
         imeOwner = IME_NONE;
-        pageCovered = 0;
+        if (pageCovered > 0) {
+            // Последний пиксель — с запасом: если движок увидит оба размера разом, он решит, что ничего не менялось
+            pageCovered = 1;
+            root.removeCallbacks(restorePage);
+            root.postDelayed(restorePage, 250);
+        }
         geckoView.setTranslationY(0f);
         scrim.setVisibility(View.GONE);
         placeBar();
